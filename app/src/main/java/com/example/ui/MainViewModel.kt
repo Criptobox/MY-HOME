@@ -61,6 +61,7 @@ data class MainUiState(
     val discoveredDevices: List<DiscoveredDevice> = emptyList(),
     val bleStatus: BleConnectionStatus = BleConnectionStatus(),
     val bleDevices: List<BleScannedDevice> = emptyList(),
+    val isLivePolling: Boolean = false,
     val toastMessage: String? = null
 )
 
@@ -72,7 +73,8 @@ private data class BaseSyncState(
     val toastMessage: String?,
     val isScanningLan: Boolean = false,
     val lanScanProgress: Float = 0f,
-    val discoveredDevices: List<DiscoveredDevice> = emptyList()
+    val discoveredDevices: List<DiscoveredDevice> = emptyList(),
+    val isLivePolling: Boolean = false
 )
 
 private data class FilterState(
@@ -93,6 +95,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         FilterState(TimeRange.DAY, HistoryRange.DAY, StatsRange.MONTHLY, AlertCategory.ALL)
     )
 
+    private val livePollingEnabled = MutableStateFlow(true)
     private var pollingJob: Job? = null
 
     val uiState: StateFlow<MainUiState> = combine(
@@ -176,6 +179,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             discoveredDevices = sync.discoveredDevices,
             bleStatus = bleStatus,
             bleDevices = bleDevices,
+            isLivePolling = sync.isLivePolling,
             toastMessage = sync.toastMessage
         )
     }.stateIn(
@@ -191,18 +195,36 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun startAutoPollingObserver() {
         viewModelScope.launch {
-            repo.dtuConfig.collect { cfg ->
+            combine(repo.dtuConfig, repo.bleStatus, livePollingEnabled) { cfg, ble, enabled ->
+                Triple(cfg, ble.isConnected, enabled)
+            }.collect { (cfg, bleConnected, enabled) ->
                 pollingJob?.cancel()
-                if (cfg.autoSyncEnabled && cfg.isConfigured) {
+                val shouldPoll = enabled && cfg.autoSyncEnabled && when (cfg.protocol) {
+                    SyncProtocol.BLUETOOTH_BLE -> bleConnected && cfg.isConfigured
+                    else -> cfg.isConfigured
+                }
+                syncStatus.value = syncStatus.value.copy(isLivePolling = shouldPoll)
+                if (shouldPoll) {
                     pollingJob = viewModelScope.launch {
+                        val intervalMs = cfg.pollIntervalSeconds.coerceIn(2, 300) * 1000L
                         while (isActive) {
-                            syncNow(silent = true)
-                            delay(cfg.pollIntervalSeconds.coerceIn(5, 300) * 1000L)
+                            delay(intervalMs)
+                            if (!syncStatus.value.isSyncing) {
+                                syncNow(cfg, silent = true)
+                            }
                         }
                     }
                 }
             }
         }
+    }
+
+    fun toggleLivePolling() {
+        val next = !livePollingEnabled.value
+        livePollingEnabled.value = next
+        syncStatus.value = syncStatus.value.copy(
+            toastMessage = if (next) "Polling automático reanudado" else "Polling automático pausado"
+        )
     }
 
     fun syncNow(overrideConfig: DtuConnectionConfig? = null, silent: Boolean = false) {
@@ -417,9 +439,35 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val result = repo.sendBleRawHex(hex)
             syncStatus.value = syncStatus.value.copy(
                 isSyncing = false,
+                errorFlag = !result.success,
                 lastSyncMessage = result.message,
+                lastLatencyMs = result.latencyMs,
                 toastMessage = result.message
             )
+            if (result.success && result.snapshot != null) {
+                repo.setDemoPreview(false)
+            }
+        }
+    }
+
+    fun probeInv8851(isConfig: Boolean = false) {
+        viewModelScope.launch {
+            syncStatus.value = syncStatus.value.copy(isSyncing = true, errorFlag = false)
+            val result = repo.probeInv8851(isConfig)
+            syncStatus.value = syncStatus.value.copy(
+                isSyncing = false,
+                errorFlag = !result.success,
+                lastSyncMessage = result.message,
+                lastLatencyMs = result.latencyMs,
+                toastMessage = result.message
+            )
+            if (result.success && result.snapshot != null) {
+                val cfg = uiState.value.dtuConfig
+                if (cfg.registerPreset != com.example.data.model.RegisterPreset.INV_8851) {
+                    repo.saveDtuConfig(cfg.copy(registerPreset = com.example.data.model.RegisterPreset.INV_8851))
+                }
+                repo.setDemoPreview(false)
+            }
         }
     }
 
@@ -445,7 +493,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 lastLatencyMs = result.latencyMs,
                 toastMessage = result.message
             )
-            if (result.success) {
+            if (result.success && result.snapshot != null) {
+                val cfg = uiState.value.dtuConfig
+                if (result.message.startsWith("0x8851") &&
+                    cfg.registerPreset != com.example.data.model.RegisterPreset.INV_8851
+                ) {
+                    repo.saveDtuConfig(cfg.copy(registerPreset = com.example.data.model.RegisterPreset.INV_8851))
+                }
                 repo.setDemoPreview(false)
             }
         }

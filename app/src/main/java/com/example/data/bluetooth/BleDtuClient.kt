@@ -125,6 +125,7 @@ class BleDtuClient(private val context: Context) {
     )
 
     private val cccdUuid: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
+    private val targetNotifyCharPrefix = "0000ff01"
 
     private val inverterNameHints = listOf(
         "wbs", "dtu", "hy", "inv", "srne", "pow", "solar", "wf-", "esp", "energy"
@@ -394,6 +395,10 @@ class BleDtuClient(private val context: Context) {
             }
         }
 
+        if (config.registerPreset == RegisterPreset.INV_8851) {
+            return@withContext executeInv8851Query(isConfig = false, timeoutMs = 3800L, tag = "TX 8851")
+        }
+
         val startAddr = if (config.registerPreset == RegisterPreset.CUSTOM) {
             config.customStartAddress
         } else {
@@ -409,6 +414,68 @@ class BleDtuClient(private val context: Context) {
             timeoutMs = 3800L,
             tag = "TX (0x${startAddr.toString(16).uppercase()})"
         )
+    }
+
+    @SuppressLint("MissingPermission")
+    suspend fun probeInv8851(isConfig: Boolean = false): SyncResult = withContext(Dispatchers.IO) {
+        stopScan()
+        executeInv8851Query(
+            isConfig = isConfig,
+            timeoutMs = 3200L,
+            tag = if (isConfig) "8851 CFG" else "8851 EST"
+        )
+    }
+
+    private suspend fun executeInv8851Query(isConfig: Boolean, timeoutMs: Long, tag: String): SyncResult {
+        val frame = if (isConfig) {
+            Inv8851Protocol.buildConfigRequestFrame()
+        } else {
+            Inv8851Protocol.buildStateRequestFrame()
+        }
+        val startTime = System.currentTimeMillis()
+        val rx = sendAndWaitRx(frame, timeoutMs = timeoutMs, tag = tag)
+        val latency = System.currentTimeMillis() - startTime
+
+        if (rx.isEmpty()) {
+            return SyncResult(
+                false,
+                latencyMs = latency,
+                message = "Sin respuesta RX a trama 0x8851 (${latency} ms). Revisa el canal 0xFF01 / log GATT."
+            )
+        }
+
+        if (isConfig) {
+            val valid = Inv8851Protocol.extractValidatedFrame(rx) != null
+            return SyncResult(
+                success = valid,
+                latencyMs = latency,
+                message = if (valid) {
+                    "Config 0x8851 válida (${rx.size} B, ${latency} ms)"
+                } else {
+                    "RX Config ${rx.size} B (ver Log HEX)."
+                }
+            )
+        }
+
+        return when (val parsed = Inv8851Protocol.parseStateResponse(rx)) {
+            is Inv8851Protocol.ParsedInv8851Result.Success -> {
+                appendLog(parsed.summary)
+                SyncResult(
+                    success = true,
+                    snapshot = parsed.snapshot,
+                    latencyMs = latency,
+                    message = "${parsed.summary} (${latency} ms)"
+                )
+            }
+            is Inv8851Protocol.ParsedInv8851Result.ShortValidFrame -> {
+                appendLog("8851 payload (${parsed.payloadBytes.size} B): ${parsed.payloadBytes.toHexString()}")
+                SyncResult(false, latencyMs = latency, message = parsed.summary)
+            }
+            is Inv8851Protocol.ParsedInv8851Result.Error -> {
+                appendLog("8851 parse ERR: ${parsed.reason}")
+                SyncResult(false, latencyMs = latency, message = parsed.reason)
+            }
+        }
     }
 
     @SuppressLint("MissingPermission")
@@ -448,13 +515,29 @@ class BleDtuClient(private val context: Context) {
             delay(150L)
         }
 
-        // 2. Try common Modbus RTU reads
+        // 2. Try 0x8851 binary state & config frames FIRST (no login required)
+        var totalRxBytes = 0
+        val state8851 = executeInv8851Query(isConfig = false, timeoutMs = 2200L, tag = "AUTO 8851 Estado")
+        if (state8851.success && state8851.snapshot != null) {
+            return@withContext state8851
+        }
+        if (state8851.message.contains("payload") || state8851.message.contains("Checksum") || state8851.message.contains("incompleta")) {
+            totalRxBytes++
+        }
+        delay(150L)
+
+        val cfg8851 = executeInv8851Query(isConfig = true, timeoutMs = 1800L, tag = "AUTO 8851 Config")
+        if (cfg8851.success) {
+            totalRxBytes++
+        }
+        delay(150L)
+
+        // 3. Fallback: try common Modbus RTU reads
         val modbusProbes = listOf(
             Triple(0x03, 0x0100, "Modbus 0x03 @ 0x0100"),
             Triple(0x03, 0x0000, "Modbus 0x03 @ 0x0000"),
             Triple(0x04, 0x0000, "Modbus 0x04 @ 0x0000")
         )
-        var totalRxBytes = 0
         for ((fc, addr, label) in modbusProbes) {
             val res = executeModbusRead(config, fc, addr, 16, timeoutMs = 1800L, tag = "AUTO $label")
             if (res.success && res.snapshot != null) {
@@ -466,7 +549,7 @@ class BleDtuClient(private val context: Context) {
             delay(150L)
         }
 
-        // 3. Try ASCII AT and Voltronic QPIGS
+        // 4. Fallback: ASCII AT and Voltronic QPIGS
         val asciiProbes = listOf(
             "AT\r\n" to "AT\\r\\n",
             "QPIGS\r" to "QPIGS"
@@ -486,9 +569,9 @@ class BleDtuClient(private val context: Context) {
 
         appendLog("--- Auto-sondeo terminado ---")
         if (totalRxBytes > 0) {
-            SyncResult(false, message = "Hubo bytes RX (ver Log HEX). Copia el log para ajustar el protocolo.")
+            SyncResult(false, message = "Hubo bytes RX (ver Log HEX). Copia el log para ajustar offsets.")
         } else {
-            SyncResult(false, message = "0 bytes RX tras 5 pruebas. Este BLE probablemente usa protocolo propietario (HY Power).")
+            SyncResult(false, message = "0 bytes RX tras 7 pruebas (0x8851 + Modbus + AT + QPIGS).")
         }
     }
 
@@ -497,14 +580,25 @@ class BleDtuClient(private val context: Context) {
         stopScan()
         val bytes = parseHexString(hexInput)
         if (bytes == null || bytes.isEmpty()) {
-            return@withContext SyncResult(false, message = "Formato HEX inválido. Ej: 01 03 01 00 00 10 45 FA")
+            return@withContext SyncResult(false, message = "Formato HEX inválido. Ej: 88 51 00 03 00 00 00 00 4D 08")
         }
         val start = System.currentTimeMillis()
-        val rx = sendAndWaitRx(bytes, timeoutMs = 3000L, tag = "TX RAW")
+        val rx = sendAndWaitRx(bytes, timeoutMs = 3200L, tag = "TX RAW")
         val latency = System.currentTimeMillis() - start
 
         if (rx.isEmpty()) {
             SyncResult(false, latencyMs = latency, message = "Enviados ${bytes.size} B sin respuesta RX (${latency} ms).")
+        } else if (Inv8851Protocol.findHeaderIndex(rx) >= 0) {
+            when (val parsed = Inv8851Protocol.parseStateResponse(rx)) {
+                is Inv8851Protocol.ParsedInv8851Result.Success -> {
+                    appendLog(parsed.summary)
+                    SyncResult(true, snapshot = parsed.snapshot, latencyMs = latency, message = "${parsed.summary} (${latency} ms)")
+                }
+                is Inv8851Protocol.ParsedInv8851Result.ShortValidFrame ->
+                    SyncResult(false, latencyMs = latency, message = parsed.summary)
+                is Inv8851Protocol.ParsedInv8851Result.Error ->
+                    SyncResult(false, latencyMs = latency, message = parsed.reason)
+            }
         } else {
             SyncResult(true, latencyMs = latency, message = "RX ${rx.size} B: ${rx.take(12).toByteArray().toHexString()}")
         }
@@ -760,7 +854,9 @@ class BleDtuClient(private val context: Context) {
                     )
 
                     if (!isSystemService) {
-                        val score = preferredBonus + (if (canWrite) 10 else 0) + (if (canNotify) 10 else 0)
+                        val isTargetFf01 = ch.uuid.toString().lowercase().startsWith(targetNotifyCharPrefix)
+                        val ff01Bonus = if (isTargetFf01) 500 else 0
+                        val score = ff01Bonus + preferredBonus + (if (canWrite) 10 else 0) + (if (canNotify) 10 else 0)
                         if (canWrite && score > bestWriteScore) {
                             bestWrite = ch
                             bestWriteScore = score
@@ -877,6 +973,17 @@ class BleDtuClient(private val context: Context) {
             rxBuffer.toByteArray()
         }
         val fc = if (accumulated.size >= 2) accumulated[1].toInt() and 0xFF else -1
+        // 1. Complete immediately when a full checksum-valid 0x8851 frame arrives across BLE chunks
+        val frame8851 = Inv8851Protocol.extractValidatedFrame(accumulated)
+        if (frame8851 != null) {
+            pendingRxDeferred?.complete(frame8851)
+            return
+        }
+        // 2. If it starts with 0x8851, wait for remaining BLE notification chunks (do NOT cut off at 16 B)
+        if (Inv8851Protocol.findHeaderIndex(accumulated) >= 0) {
+            return
+        }
+        // 3. Complete valid Modbus RTU frame (FC 0x03 or 0x04)
         if (accumulated.size >= 5 && (fc == 0x03 || fc == 0x04)) {
             val expectedLen = 3 + (accumulated[2].toInt() and 0xFF) + 2
             if (accumulated.size >= expectedLen) {
@@ -891,19 +998,24 @@ class BleDtuClient(private val context: Context) {
 
     @SuppressLint("MissingPermission")
     private fun enableNotifications(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
+        val shortId = characteristic.uuid.toString().take(8).uppercase()
         val ok = runCatching {
-            gatt.setCharacteristicNotification(characteristic, true)
+            val localOk = gatt.setCharacteristicNotification(characteristic, true)
+            if (!localOk) {
+                appendLog("ERR setCharacteristicNotification($shortId)=false")
+            }
             val descriptor = characteristic.getDescriptor(cccdUuid)
             if (descriptor == null) {
-                appendLog("Notify sin descriptor CCCD")
+                appendLog("Notify $shortId sin descriptor CCCD 0x2902")
                 pendingCccdDeferred?.complete(true)
                 return@runCatching true
             }
-            val value = if ((characteristic.properties and BluetoothGattCharacteristic.PROPERTY_NOTIFY) != 0) {
-                BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
-            } else {
-                BluetoothGattDescriptor.ENABLE_INDICATION_VALUE
-            }
+            // Explicit 2-byte CCCD Enable Notification value: 0x01, 0x00
+            val enableNotify2Bytes = byteArrayOf(0x01, 0x00)
+            val useIndicate = (characteristic.properties and BluetoothGattCharacteristic.PROPERTY_NOTIFY) == 0 &&
+                (characteristic.properties and BluetoothGattCharacteristic.PROPERTY_INDICATE) != 0
+            val value = if (useIndicate) BluetoothGattDescriptor.ENABLE_INDICATION_VALUE else enableNotify2Bytes
+            appendLog("Habilitando Notify $shortId / CCCD 0x2902 [${value.toHexString()}]...")
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 gatt.writeDescriptor(descriptor, value) == BluetoothGatt.GATT_SUCCESS
             } else {
@@ -914,7 +1026,7 @@ class BleDtuClient(private val context: Context) {
             }
         }.getOrDefault(false)
         if (!ok) {
-            appendLog("ERR habilitando Notify CCCD")
+            appendLog("ERR escribiendo CCCD 0x2902 en $shortId")
             pendingCccdDeferred?.complete(false)
         }
     }

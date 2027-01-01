@@ -126,6 +126,8 @@ fun DeviceSyncScreen(
     onProbeBleHolding: (Int) -> Unit,
     onReadBleCharacteristic: (String) -> Unit,
     onAutoProbeBle: () -> Unit,
+    onProbeInv8851: (Boolean) -> Unit,
+    onToggleLivePolling: () -> Unit,
     onRefreshBleState: () -> Unit,
     bleRequiredPermissions: Array<String>,
     hasBlePermissions: () -> Boolean,
@@ -149,7 +151,7 @@ fun DeviceSyncScreen(
     var pendingCommand by remember { mutableStateOf<Triple<Int, Int, String>?>(null) }
     var remoteRegText by remember { mutableStateOf("0xE204") }
     var remoteValText by remember { mutableStateOf("2") }
-    var rawHexInput by remember { mutableStateOf("01 03 01 00 00 10 45 FA") }
+    var rawHexInput by remember { mutableStateOf("88 51 00 03 00 00 00 00 4D 08") }
     var gattPanelExpanded by remember { mutableStateOf(true) }
 
     DisposableEffect(Unit) {
@@ -284,7 +286,7 @@ fun DeviceSyncScreen(
             customStartAddress = parsedAddr,
             httpUrl = httpUrl.trim(),
             apiToken = apiToken.trim(),
-            pollIntervalSeconds = intervalText.toIntOrNull()?.coerceIn(5, 300) ?: 15,
+            pollIntervalSeconds = intervalText.toIntOrNull()?.coerceIn(2, 300) ?: 4,
             autoSyncEnabled = autoSync
         )
     }
@@ -563,6 +565,53 @@ fun DeviceSyncScreen(
                                 Text("Salir", color = CriticalRed)
                             }
                         }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        OutlinedButton(
+                            onClick = onToggleLivePolling,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("sync_ble_polling_toggle"),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(
+                                1.dp,
+                                if (uiState.isLivePolling) EmeraldGlow.copy(alpha = 0.7f) else MaterialTheme.colorScheme.outline
+                            )
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(if (uiState.isLivePolling) EmeraldGlow else WarningAmber)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = if (uiState.isLivePolling) {
+                                    "Polling 0x8851 activo (cada ${initial.pollIntervalSeconds}s) • Pausar"
+                                } else {
+                                    "Polling en pausa • Reanudar"
+                                },
+                                color = if (uiState.isLivePolling) EmeraldGlow else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        uiState.telemetry?.takeIf { !it.isDemoData }?.let { snap ->
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(EmeraldGlow.copy(alpha = 0.1f))
+                                    .border(1.dp, EmeraldGlow.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text("Bat ${"%.1f".format(snap.batteryVoltageV)}V", style = MaterialTheme.typography.labelSmall, color = EmeraldGlow, fontWeight = FontWeight.Bold)
+                                Text("PV ${snap.pvPowerW}W", style = MaterialTheme.typography.labelSmall, color = WarningAmber, fontWeight = FontWeight.Bold)
+                                Text("Carga ${snap.loadPowerW}W", style = MaterialTheme.typography.labelSmall, color = GridBlue, fontWeight = FontWeight.Bold)
+                            }
+                        }
                     }
 
                     if (ble.isScanning) {
@@ -668,7 +717,7 @@ fun DeviceSyncScreen(
                                 ) {
                                     Icon(Icons.Filled.Radar, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Auto-probar DTU (Modbus + AT + QPIGS)", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text("Auto-probar DTU (0x8851 + Modbus + AT)", maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                                 Spacer(modifier = Modifier.height(8.dp))
                                 Row(
@@ -676,27 +725,37 @@ fun DeviceSyncScreen(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     OutlinedButton(
+                                        onClick = { onProbeInv8851(false) },
+                                        enabled = !uiState.isSyncing,
+                                        modifier = Modifier.weight(1.1f).height(48.dp),
+                                        shape = RoundedCornerShape(10.dp),
+                                        border = BorderStroke(1.dp, EmeraldGlow.copy(alpha = 0.65f)),
+                                        contentPadding = PaddingValues(horizontal = 6.dp)
+                                    ) {
+                                        Text("8851 Est", style = MaterialTheme.typography.labelSmall, color = EmeraldGlow, fontFamily = FontFamily.Monospace, maxLines = 1)
+                                    }
+                                    OutlinedButton(
+                                        onClick = { onProbeInv8851(true) },
+                                        enabled = !uiState.isSyncing,
+                                        modifier = Modifier.weight(1.1f).height(48.dp),
+                                        shape = RoundedCornerShape(10.dp),
+                                        contentPadding = PaddingValues(horizontal = 6.dp)
+                                    ) {
+                                        Text("8851 Cfg", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, maxLines = 1)
+                                    }
+                                    OutlinedButton(
                                         onClick = { onProbeBleHolding(0x0100) },
                                         enabled = !uiState.isSyncing,
-                                        modifier = Modifier.weight(1f).height(48.dp),
+                                        modifier = Modifier.weight(0.95f).height(48.dp),
                                         shape = RoundedCornerShape(10.dp),
                                         contentPadding = PaddingValues(horizontal = 6.dp)
                                     ) {
                                         Text("0x0100", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, maxLines = 1)
                                     }
                                     OutlinedButton(
-                                        onClick = { onProbeBleHolding(0x0000) },
-                                        enabled = !uiState.isSyncing,
-                                        modifier = Modifier.weight(1f).height(48.dp),
-                                        shape = RoundedCornerShape(10.dp),
-                                        contentPadding = PaddingValues(horizontal = 6.dp)
-                                    ) {
-                                        Text("0x0000", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, maxLines = 1)
-                                    }
-                                    OutlinedButton(
                                         onClick = { onSendBleRawHex("41 54 0D 0A") },
                                         enabled = !uiState.isSyncing,
-                                        modifier = Modifier.weight(0.9f).height(48.dp),
+                                        modifier = Modifier.weight(0.85f).height(48.dp),
                                         shape = RoundedCornerShape(10.dp),
                                         contentPadding = PaddingValues(horizontal = 6.dp)
                                     ) {

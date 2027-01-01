@@ -24,13 +24,18 @@ enum class SyncProtocol(val label: String, val defaultPort: Int, val description
 }
 
 enum class RegisterPreset(val label: String, val startAddress: Int, val registerCount: Int) {
+    INV_8851(
+        label = "Protocolo 0x8851 (DTU WBS1-V001 / PowMr)",
+        startAddress = 0x0000,
+        registerCount = 0
+    ),
     HYBRID_SRNE_POWMR(
-        label = "Híbrido SRNE / PowMr (0x0100)",
+        label = "Híbrido SRNE / PowMr Modbus (0x0100)",
         startAddress = 0x0100,
         registerCount = 16
     ),
     GENERIC_HOLDING(
-        label = "Genérico 48V (0x0000)",
+        label = "Genérico 48V Modbus (0x0000)",
         startAddress = 0x0000,
         registerCount = 20
     ),
@@ -92,7 +97,7 @@ data class DtuConnectionConfig(
     val deviceName: String = "Inversor Híbrido",
     val dtuModel: String = "DTU WBS1-V001",
     val protocol: SyncProtocol = SyncProtocol.BLUETOOTH_BLE,
-    val registerPreset: RegisterPreset = RegisterPreset.HYBRID_SRNE_POWMR,
+    val registerPreset: RegisterPreset = RegisterPreset.INV_8851,
     val bleMacAddress: String = "",
     val bleDeviceName: String = "",
     val host: String = "",
@@ -101,8 +106,8 @@ data class DtuConnectionConfig(
     val customStartAddress: Int = 0x0100,
     val httpUrl: String = "",
     val apiToken: String = "",
-    val pollIntervalSeconds: Int = 15,
-    val autoSyncEnabled: Boolean = false
+    val pollIntervalSeconds: Int = 4,
+    val autoSyncEnabled: Boolean = true
 ) {
     val isConfigured: Boolean
         get() = when (protocol) {

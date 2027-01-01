@@ -66,7 +66,7 @@ class PreferencesManager(private val context: Context) {
             protocol = prefs[Keys.PROTOCOL]?.let { runCatching { SyncProtocol.valueOf(it) }.getOrNull() }
                 ?: SyncProtocol.BLUETOOTH_BLE,
             registerPreset = prefs[Keys.REGISTER_PRESET]?.let { runCatching { RegisterPreset.valueOf(it) }.getOrNull() }
-                ?: RegisterPreset.HYBRID_SRNE_POWMR,
+                ?: RegisterPreset.INV_8851,
             bleMacAddress = prefs[Keys.BLE_MAC] ?: "",
             bleDeviceName = prefs[Keys.BLE_NAME] ?: "",
             host = prefs[Keys.HOST] ?: "",
@@ -75,8 +75,8 @@ class PreferencesManager(private val context: Context) {
             customStartAddress = prefs[Keys.CUSTOM_START_ADDR] ?: 0x0100,
             httpUrl = prefs[Keys.HTTP_URL] ?: "",
             apiToken = prefs[Keys.API_TOKEN] ?: "",
-            pollIntervalSeconds = prefs[Keys.POLL_INTERVAL] ?: 15,
-            autoSyncEnabled = prefs[Keys.AUTO_SYNC] ?: false
+            pollIntervalSeconds = (prefs[Keys.POLL_INTERVAL] ?: 4).coerceIn(2, 300),
+            autoSyncEnabled = prefs[Keys.AUTO_SYNC] ?: true
         )
     }
 
@@ -132,7 +132,7 @@ class PreferencesManager(private val context: Context) {
             prefs[Keys.CUSTOM_START_ADDR] = config.customStartAddress.coerceIn(0, 0xFFFF)
             prefs[Keys.HTTP_URL] = config.httpUrl.trim()
             prefs[Keys.API_TOKEN] = config.apiToken.trim()
-            prefs[Keys.POLL_INTERVAL] = config.pollIntervalSeconds.coerceIn(5, 300)
+            prefs[Keys.POLL_INTERVAL] = config.pollIntervalSeconds.coerceIn(2, 300)
             prefs[Keys.AUTO_SYNC] = config.autoSyncEnabled
         }
     }
