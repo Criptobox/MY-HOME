@@ -1,0 +1,6 @@
+{
+  "name": "MY HOME",
+  "description": "Monitor inteligente de energía solar e inversor híbrido DTU WBS1-V001 con alertas push y modo oscuro.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

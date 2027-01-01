@@ -1,0 +1,13 @@
+<resources>
+    <string name="app_name">MY HOME</string>
+    <string name="brand_subtitle">Control inteligente</string>
+    <string name="nav_home">Inicio</string>
+    <string name="nav_energy">Energía</string>
+    <string name="nav_battery">Batería</string>
+    <string name="nav_settings">Ajustes</string>
+    <string name="notification_channel_alerts_name">Alertas de energía</string>
+    <string name="notification_channel_alerts_desc">Notificaciones sobre batería, red eléctrica y estado del inversor DTU WBS1-V001</string>
+    <string name="notification_channel_sync_name">Estado de sincronización</string>
+    <string name="notification_channel_sync_desc">Avisos de conexión y desconexión con tu equipo inversor</string>
+    <string name="dtu_model_label">DTU WBS1-V001</string>
+</resources>
