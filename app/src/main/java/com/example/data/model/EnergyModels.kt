@@ -1,10 +1,15 @@
 package com.example.data.model
 
 enum class SyncProtocol(val label: String, val defaultPort: Int, val description: String) {
+    BLUETOOTH_BLE(
+        label = "Bluetooth BLE (Sin internet)",
+        defaultPort = 0,
+        description = "Conexión directa por Bluetooth Low Energy al módulo DTU WBS1-V001 sin necesitar Wi-Fi ni internet"
+    ),
     MODBUS_TCP(
         label = "Modbus TCP",
         defaultPort = 502,
-        description = "Lectura directa de registros del inversor vía gateway RS485-WiFi/Ethernet (puerto 502)"
+        description = "Lectura directa vía gateway RS485-WiFi/Ethernet en tu red local (puerto 502)"
     ),
     DTU_RTU_OVER_TCP(
         label = "DTU TCP (8899)",
@@ -14,7 +19,7 @@ enum class SyncProtocol(val label: String, val defaultPort: Int, val description
     HTTP_JSON_API(
         label = "API HTTP / ESPHome",
         defaultPort = 80,
-        description = "Endpoint local JSON (ej. puente ESPHome, Node-RED o servidor local en tu red Wi-Fi)"
+        description = "Endpoint local JSON (ej. puente ESPHome, Node-RED o servidor local)"
     )
 }
 
@@ -86,8 +91,10 @@ enum class ConnectionState {
 data class DtuConnectionConfig(
     val deviceName: String = "Inversor Híbrido",
     val dtuModel: String = "DTU WBS1-V001",
-    val protocol: SyncProtocol = SyncProtocol.MODBUS_TCP,
+    val protocol: SyncProtocol = SyncProtocol.BLUETOOTH_BLE,
     val registerPreset: RegisterPreset = RegisterPreset.HYBRID_SRNE_POWMR,
+    val bleMacAddress: String = "",
+    val bleDeviceName: String = "",
     val host: String = "",
     val port: Int = 502,
     val slaveId: Int = 1,
@@ -99,6 +106,7 @@ data class DtuConnectionConfig(
 ) {
     val isConfigured: Boolean
         get() = when (protocol) {
+            SyncProtocol.BLUETOOTH_BLE -> bleMacAddress.isNotBlank()
             SyncProtocol.HTTP_JSON_API -> httpUrl.isNotBlank()
             SyncProtocol.MODBUS_TCP, SyncProtocol.DTU_RTU_OVER_TCP -> host.isNotBlank() && port in 1..65535
         }

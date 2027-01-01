@@ -33,7 +33,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -45,44 +47,115 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.theme.LocalMyHomeColors
 
+/**
+ * Multi-layered frosted glass container with real background translucency,
+ * diagonal light-catching sheen, top specular reflection line, and crisp glass rim.
+ */
 @Composable
 fun GlassCard(
     modifier: Modifier = Modifier,
     borderColor: Color? = null,
-    cornerRadius: Dp = 20.dp,
+    tintColor: Color? = null,
+    cornerRadius: Dp = 24.dp,
+    contentPadding: Dp = 16.dp,
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val ext = LocalMyHomeColors.current
     val shape = RoundedCornerShape(cornerRadius)
-    val bgBrush = if (ext.isDark) {
-        Brush.verticalGradient(
-            colors = listOf(
-                Color(0xE610221D),
-                Color(0xD90A1512)
-            )
+
+    val glassFill = if (ext.isDark) {
+        val topTint = tintColor?.copy(alpha = 0.22f) ?: Color(0x6E17342C)
+        val midTint = tintColor?.copy(alpha = 0.11f) ?: Color(0x4D0D201B)
+        val botTint = tintColor?.copy(alpha = 0.06f) ?: Color(0x6606130F)
+        Brush.linearGradient(
+            colors = listOf(topTint, midTint, botTint),
+            start = Offset(0f, 0f),
+            end = Offset(600f, 700f)
         )
     } else {
-        Brush.verticalGradient(colors = listOf(Color(0xFAFFFFFF), Color(0xF5F6FBF8)))
-    }
-    val appliedBorder = Brush.verticalGradient(
-        colors = listOf(
-            (borderColor ?: ext.cardBorder).copy(alpha = 0.85f),
-            (borderColor ?: ext.cardBorder).copy(alpha = 0.35f)
+        val topTint = tintColor?.copy(alpha = 0.18f) ?: Color(0xD8FFFFFF)
+        val botTint = tintColor?.copy(alpha = 0.06f) ?: Color(0xA6EEF8F3)
+        Brush.linearGradient(
+            colors = listOf(topTint, botTint),
+            start = Offset(0f, 0f),
+            end = Offset(500f, 600f)
         )
+    }
+
+    val specularRim = Brush.linearGradient(
+        colors = listOf(
+            if (ext.isDark) Color(0x66FFFFFF) else Color(0xEEFFFFFF),
+            (borderColor ?: if (ext.isDark) Color(0x40A7F3D0) else Color(0x70FFFFFF)).copy(
+                alpha = if (borderColor != null) 0.55f else 0.35f
+            ),
+            if (ext.isDark) Color(0x14FFFFFF) else Color(0x55CFE6DA),
+            (borderColor ?: Color(0x28FFFFFF)).copy(
+                alpha = if (borderColor != null) 0.32f else 0.20f
+            )
+        ),
+        start = Offset(0f, 0f),
+        end = Offset(800f, 800f)
     )
 
     Column(
         modifier = modifier
             .clip(shape)
-            .background(bgBrush)
-            .border(BorderStroke(1.dp, appliedBorder), shape)
+            .background(glassFill)
+            .drawBehind {
+                // Inner soft glass refraction sheen sweeping across top-left corner
+                drawRect(
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = if (ext.isDark) 0.10f else 0.45f),
+                            Color.White.copy(alpha = if (ext.isDark) 0.03f else 0.12f),
+                            Color.Transparent
+                        ),
+                        start = Offset(0f, 0f),
+                        end = Offset(size.width * 0.72f, size.height * 0.58f)
+                    )
+                )
+                // Crisp razor-thin specular light reflection hugging the top glass bevel
+                drawLine(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            Color.White.copy(alpha = if (ext.isDark) 0.36f else 0.85f),
+                            (borderColor ?: Color.White).copy(alpha = if (ext.isDark) 0.28f else 0.45f),
+                            Color.Transparent
+                        )
+                    ),
+                    start = Offset(size.width * 0.08f, 1.dp.toPx()),
+                    end = Offset(size.width * 0.92f, 1.dp.toPx()),
+                    strokeWidth = 1.2.dp.toPx()
+                )
+                // Optional colored inner glow halo when tinted
+                if (tintColor != null) {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                tintColor.copy(alpha = if (ext.isDark) 0.20f else 0.14f),
+                                Color.Transparent
+                            ),
+                            center = Offset(size.width * 0.12f, size.height * 0.10f),
+                            radius = size.width * 0.55f
+                        ),
+                        center = Offset(size.width * 0.12f, size.height * 0.10f),
+                        radius = size.width * 0.55f
+                    )
+                }
+            }
+            .border(BorderStroke(1.dp, specularRim), shape)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(16.dp),
+            .padding(contentPadding),
         content = content
     )
 }
 
+/**
+ * Luminous liquid-glass KPI tile with frosted translucency, glowing corner aura,
+ * specular top bevel, frosted icon badge, and crisp live status pill.
+ */
 @Composable
 fun MetricGlowCard(
     title: String,
@@ -99,17 +172,38 @@ fun MetricGlowCard(
     onClick: (() -> Unit)? = null
 ) {
     val ext = LocalMyHomeColors.current
-    val shape = RoundedCornerShape(24.dp)
+    val shape = RoundedCornerShape(26.dp)
+
     val bgBrush = if (ext.isDark) {
-        Brush.linearGradient(colors = listOf(gradientTop, gradientBottom))
-    } else {
-        Brush.linearGradient(colors = listOf(accentColor.copy(alpha = 0.14f), Color.White))
-    }
-    val borderBrush = Brush.verticalGradient(
-        colors = listOf(
-            (if (ext.isDark) borderColor else accentColor).copy(alpha = 0.9f),
-            (if (ext.isDark) borderColor else accentColor).copy(alpha = 0.25f)
+        Brush.linearGradient(
+            colors = listOf(
+                gradientTop.copy(alpha = 0.62f),
+                gradientBottom.copy(alpha = 0.48f),
+                Color(0x5506120E)
+            ),
+            start = Offset(0f, 0f),
+            end = Offset(450f, 520f)
         )
+    } else {
+        Brush.linearGradient(
+            colors = listOf(
+                accentColor.copy(alpha = 0.20f),
+                Color(0xCCFFFFFF),
+                Color(0xB3F4FBF7)
+            ),
+            start = Offset(0f, 0f),
+            end = Offset(450f, 520f)
+        )
+    }
+
+    val borderBrush = Brush.linearGradient(
+        colors = listOf(
+            Color.White.copy(alpha = if (ext.isDark) 0.58f else 0.95f),
+            accentColor.copy(alpha = if (ext.isDark) 0.72f else 0.55f),
+            borderColor.copy(alpha = if (ext.isDark) 0.28f else 0.25f)
+        ),
+        start = Offset(0f, 0f),
+        end = Offset(500f, 520f)
     )
 
     Box(
@@ -117,25 +211,55 @@ fun MetricGlowCard(
             .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
             .clip(shape)
             .background(bgBrush)
-            .border(BorderStroke(1.2.dp, borderBrush), shape)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-    ) {
-        // Subtle radial specular corner highlight
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.radialGradient(
-                        colors = listOf(accentColor.copy(alpha = if (ext.isDark) 0.18f else 0.12f), Color.Transparent),
-                        radius = 240f
+            .drawBehind {
+                // Luminous corner orb inside the glass tile
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            accentColor.copy(alpha = if (ext.isDark) 0.34f else 0.22f),
+                            accentColor.copy(alpha = if (ext.isDark) 0.08f else 0.05f),
+                            Color.Transparent
+                        ),
+                        center = Offset(size.width * 0.18f, size.height * 0.14f),
+                        radius = size.width * 0.85f
+                    ),
+                    center = Offset(size.width * 0.18f, size.height * 0.14f),
+                    radius = size.width * 0.85f
+                )
+                // Diagonal glass sheen reflection
+                drawRect(
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = if (ext.isDark) 0.14f else 0.50f),
+                            Color.White.copy(alpha = if (ext.isDark) 0.02f else 0.10f),
+                            Color.Transparent
+                        ),
+                        start = Offset(0f, 0f),
+                        end = Offset(size.width * 0.75f, size.height * 0.55f)
                     )
                 )
-        )
-
+                // Top specular glass highlight
+                drawLine(
+                    brush = Brush.horizontalGradient(
+                        listOf(
+                            Color.Transparent,
+                            Color.White.copy(alpha = if (ext.isDark) 0.45f else 0.90f),
+                            accentColor.copy(alpha = 0.55f),
+                            Color.Transparent
+                        )
+                    ),
+                    start = Offset(size.width * 0.1f, 1.dp.toPx()),
+                    end = Offset(size.width * 0.9f, 1.dp.toPx()),
+                    strokeWidth = 1.2.dp.toPx()
+                )
+            }
+            .border(BorderStroke(1.1.dp, borderBrush), shape)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(14.dp),
+                .padding(15.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
             Row(
@@ -145,10 +269,26 @@ fun MetricGlowCard(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(13.dp))
-                        .background(accentColor.copy(alpha = if (ext.isDark) 0.2f else 0.16f))
-                        .border(1.dp, accentColor.copy(alpha = 0.45f), RoundedCornerShape(13.dp)),
+                        .size(42.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(
+                            Brush.linearGradient(
+                                listOf(
+                                    accentColor.copy(alpha = if (ext.isDark) 0.32f else 0.24f),
+                                    accentColor.copy(alpha = if (ext.isDark) 0.10f else 0.08f)
+                                )
+                            )
+                        )
+                        .border(
+                            1.dp,
+                            Brush.linearGradient(
+                                listOf(
+                                    Color.White.copy(alpha = if (ext.isDark) 0.55f else 0.85f),
+                                    accentColor.copy(alpha = 0.45f)
+                                )
+                            ),
+                            RoundedCornerShape(14.dp)
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -163,14 +303,19 @@ fun MetricGlowCard(
                     Text(
                         text = subtitle,
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                        color = accentColor.copy(alpha = 0.95f),
-                        fontWeight = FontWeight.SemiBold,
+                        color = if (ext.isDark) Color.White.copy(alpha = 0.92f) else accentColor,
+                        fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
                             .clip(CircleShape)
-                            .background(accentColor.copy(alpha = if (ext.isDark) 0.14f else 0.12f))
-                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                            .background(accentColor.copy(alpha = if (ext.isDark) 0.24f else 0.16f))
+                            .border(
+                                0.8.dp,
+                                accentColor.copy(alpha = 0.55f),
+                                CircleShape
+                            )
+                            .padding(horizontal = 8.dp, vertical = 3.5.dp)
                     )
                 }
             }
@@ -178,20 +323,24 @@ fun MetricGlowCard(
             Column {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.86f),
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontWeight = FontWeight.Medium,
+                        letterSpacing = 0.1.sp
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.82f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
 
-                Spacer(modifier = Modifier.height(2.dp))
+                Spacer(modifier = Modifier.height(3.dp))
 
                 Row(verticalAlignment = Alignment.Bottom) {
                     Text(
                         text = value,
                         style = MaterialTheme.typography.displayMedium.copy(
-                            fontSize = 29.sp,
-                            lineHeight = 32.sp
+                            fontSize = 30.sp,
+                            lineHeight = 32.sp,
+                            letterSpacing = (-0.8).sp
                         ),
                         color = MaterialTheme.colorScheme.onSurface,
                         fontWeight = FontWeight.Bold,
@@ -227,7 +376,7 @@ fun StatusPillBadge(
     val pulseTransition = rememberInfiniteTransition(label = "status_pulse")
     val pulseScale by pulseTransition.animateFloat(
         initialValue = 1f,
-        targetValue = if (pulseDot) 1.65f else 1f,
+        targetValue = if (pulseDot) 1.75f else 1f,
         animationSpec = infiniteRepeatable(
             animation = tween(1100),
             repeatMode = RepeatMode.Restart
@@ -235,7 +384,7 @@ fun StatusPillBadge(
         label = "pulse_scale"
     )
     val pulseAlpha by pulseTransition.animateFloat(
-        initialValue = if (pulseDot) 0.55f else 0f,
+        initialValue = if (pulseDot) 0.6f else 0f,
         targetValue = 0f,
         animationSpec = infiniteRepeatable(
             animation = tween(1100),
@@ -249,11 +398,19 @@ fun StatusPillBadge(
             .clip(CircleShape)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
         shape = CircleShape,
-        color = if (ext.isDark) Color(0xD90A1F18) else Color(0xF5FFFFFF),
-        border = BorderStroke(1.dp, dotColor.copy(alpha = 0.6f))
+        color = if (ext.isDark) Color(0x66102A22) else Color(0xCCFFFFFF),
+        border = BorderStroke(
+            1.dp,
+            Brush.linearGradient(
+                listOf(
+                    Color.White.copy(alpha = if (ext.isDark) 0.50f else 0.9f),
+                    dotColor.copy(alpha = 0.68f)
+                )
+            )
+        )
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -300,8 +457,21 @@ fun <T> SegmentedEmeraldTabs(
         modifier = modifier
             .fillMaxWidth()
             .clip(CircleShape)
-            .background(if (ext.isDark) Color(0xCC091512) else Color(0xFFE6F1EC))
-            .border(1.dp, ext.cardBorder.copy(alpha = 0.7f), CircleShape)
+            .background(
+                if (ext.isDark) Color(0x5A0E241E) else Color(0xAAE6F3EC)
+            )
+            .border(
+                BorderStroke(
+                    1.dp,
+                    Brush.linearGradient(
+                        listOf(
+                            Color.White.copy(alpha = if (ext.isDark) 0.34f else 0.85f),
+                            Color.White.copy(alpha = if (ext.isDark) 0.08f else 0.35f)
+                        )
+                    )
+                ),
+                CircleShape
+            )
             .padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
@@ -310,12 +480,13 @@ fun <T> SegmentedEmeraldTabs(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .height(42.dp)
+                    .height(44.dp)
                     .clip(CircleShape)
                     .background(
                         if (isSelected) {
-                            Brush.horizontalGradient(
+                            Brush.linearGradient(
                                 listOf(
+                                    Color(0xFF1BF58A),
                                     MaterialTheme.colorScheme.primary,
                                     Color(0xFF00B85A)
                                 )
@@ -323,6 +494,15 @@ fun <T> SegmentedEmeraldTabs(
                         } else {
                             Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
                         }
+                    )
+                    .then(
+                        if (isSelected) {
+                            Modifier.border(
+                                1.dp,
+                                Color.White.copy(alpha = 0.45f),
+                                CircleShape
+                            )
+                        } else Modifier
                     )
                     .clickable { onSelect(item) },
                 contentAlignment = Alignment.Center
@@ -339,3 +519,4 @@ fun <T> SegmentedEmeraldTabs(
         }
     }
 }
+

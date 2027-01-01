@@ -25,7 +25,7 @@ class InverterSyncWorker(
     companion object {
         private const val WORK_NAME = "my_home_dtu_periodic_sync"
 
-        fun schedule(context: Context, enabled: Boolean) {
+        fun schedule(context: Context, enabled: Boolean, requireNetwork: Boolean = true) {
             val workManager = WorkManager.getInstance(context)
             if (!enabled) {
                 workManager.cancelUniqueWork(WORK_NAME)
@@ -33,7 +33,9 @@ class InverterSyncWorker(
             }
 
             val constraints = Constraints.Builder()
-                .setRequiredNetworkType(NetworkType.CONNECTED)
+                .setRequiredNetworkType(
+                    if (requireNetwork) NetworkType.CONNECTED else NetworkType.NOT_REQUIRED
+                )
                 .build()
 
             val request = PeriodicWorkRequestBuilder<InverterSyncWorker>(

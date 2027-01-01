@@ -69,7 +69,7 @@ fun EnergyScreen(
         modifier = modifier
             .fillMaxSize()
             .statusBarsPadding(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 112.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 128.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
@@ -120,7 +120,12 @@ fun EnergyScreen(
         }
 
         item {
-            GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 24.dp) {
+            GlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                cornerRadius = 26.dp,
+                borderColor = EmeraldGlow.copy(alpha = 0.38f),
+                tintColor = EmeraldGlow
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -312,8 +317,9 @@ private fun QuickEnergyShortcutCard(
 ) {
     GlassCard(
         modifier = modifier,
-        cornerRadius = 20.dp,
-        borderColor = accent.copy(alpha = 0.45f),
+        cornerRadius = 22.dp,
+        borderColor = accent.copy(alpha = 0.55f),
+        tintColor = accent,
         onClick = onClick
     ) {
         Row(

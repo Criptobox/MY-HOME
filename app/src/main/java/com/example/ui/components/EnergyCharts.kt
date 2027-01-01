@@ -87,8 +87,14 @@ fun DualAreaEnergyChart(
                 modifier = Modifier
                     .padding(bottom = 8.dp)
                     .clip(CircleShape)
-                    .background(if (ext.isDark) Color(0xFF10241E) else Color(0xFFE7F4EE))
-                    .border(1.dp, EmeraldGlow.copy(alpha = 0.5f), CircleShape)
+                    .background(if (ext.isDark) Color(0x7A102B23) else Color(0xDDFFFFFF))
+                    .border(
+                        1.dp,
+                        Brush.linearGradient(
+                            listOf(Color.White.copy(alpha = if (ext.isDark) 0.45f else 0.9f), EmeraldGlow.copy(alpha = 0.6f))
+                        ),
+                        CircleShape
+                    )
                     .padding(horizontal = 12.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -219,10 +225,15 @@ fun DualAreaEnergyChart(
                     drawPath(
                         path = consFill,
                         brush = Brush.verticalGradient(
-                            colors = listOf(GridBlue.copy(alpha = 0.28f), Color.Transparent),
+                            colors = listOf(GridBlue.copy(alpha = 0.30f), Color.Transparent),
                             startY = topPad,
                             endY = h
                         )
+                    )
+                    drawPath(
+                        path = consLine,
+                        color = GridBlue.copy(alpha = 0.28f),
+                        style = Stroke(width = 8.dp.toPx(), cap = StrokeCap.Round)
                     )
                     drawPath(
                         path = consLine,
@@ -235,10 +246,15 @@ fun DualAreaEnergyChart(
                 drawPath(
                     path = genFill,
                     brush = Brush.verticalGradient(
-                        colors = listOf(EmeraldGlow.copy(alpha = 0.38f), Color.Transparent),
+                        colors = listOf(EmeraldGlow.copy(alpha = 0.42f), Color.Transparent),
                         startY = topPad,
                         endY = h
                     )
+                )
+                drawPath(
+                    path = genLine,
+                    color = EmeraldGlow.copy(alpha = 0.28f),
+                    style = Stroke(width = 9.dp.toPx(), cap = StrokeCap.Round)
                 )
                 drawPath(
                     path = genLine,
@@ -414,10 +430,43 @@ fun BatteryCircularGauge(
         else -> EmeraldGlow
     }
 
+    val ext = LocalMyHomeColors.current
     Box(
-        modifier = modifier.size(236.dp),
+        modifier = modifier.size(246.dp),
         contentAlignment = Alignment.Center
     ) {
+        // Frosted inner glass disc floating behind the readout
+        Box(
+            modifier = Modifier
+                .size(162.dp)
+                .clip(CircleShape)
+                .background(
+                    if (ext.isDark) {
+                        Brush.radialGradient(
+                            colors = listOf(
+                                activeColor.copy(alpha = if (isOnline) 0.16f else 0.05f),
+                                Color(0x660A1E18),
+                                Color(0x8804100C)
+                            )
+                        )
+                    } else {
+                        Brush.radialGradient(
+                            colors = listOf(Color(0xE8FFFFFF), Color(0xB8EAF7F0))
+                        )
+                    }
+                )
+                .border(
+                    width = 1.dp,
+                    brush = Brush.linearGradient(
+                        listOf(
+                            Color.White.copy(alpha = if (ext.isDark) 0.42f else 0.9f),
+                            activeColor.copy(alpha = if (isOnline) 0.35f else 0.12f),
+                            Color.White.copy(alpha = if (ext.isDark) 0.08f else 0.4f)
+                        )
+                    ),
+                    shape = CircleShape
+                )
+        )
         Canvas(modifier = Modifier.fillMaxSize().padding(14.dp)) {
             val stroke = 20.dp.toPx()
             val arcSize = Size(size.width - stroke, size.height - stroke)

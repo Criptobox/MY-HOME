@@ -3,6 +3,7 @@ package com.example.ui.components
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -38,7 +39,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -67,23 +71,71 @@ fun MyHomeBottomNavBar(
     modifier: Modifier = Modifier
 ) {
     val ext = LocalMyHomeColors.current
-    val topShape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val dockShape = RoundedCornerShape(30.dp)
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .clip(topShape)
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        ext.navBarBg.copy(alpha = 0.96f),
-                        if (ext.isDark) Color(0xFF040907) else Color.White
-                    )
-                )
-            )
-            .border(width = 1.dp, color = ext.navBarBorder, shape = topShape)
             .windowInsetsPadding(WindowInsets.navigationBars)
-            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .shadow(
+                elevation = if (ext.isDark) 24.dp else 14.dp,
+                shape = dockShape,
+                ambientColor = if (ext.isDark) Color(0x6600E676) else Color(0x28009B4D),
+                spotColor = if (ext.isDark) Color(0x55000000) else Color(0x22000000)
+            )
+            .clip(dockShape)
+            .background(
+                if (ext.isDark) {
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color(0xA6132E27),
+                            Color(0xB8061410)
+                        )
+                    )
+                } else {
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color(0xE8FFFFFF),
+                            Color(0xCCF2FAF6)
+                        )
+                    )
+                }
+            )
+            .drawBehind {
+                // Crisp specular glass reflection line along top edge of dock
+                drawLine(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            Color.White.copy(alpha = if (ext.isDark) 0.45f else 0.95f),
+                            primaryColor.copy(alpha = 0.55f),
+                            Color.White.copy(alpha = if (ext.isDark) 0.40f else 0.90f),
+                            Color.Transparent
+                        )
+                    ),
+                    start = Offset(size.width * 0.1f, 1.dp.toPx()),
+                    end = Offset(size.width * 0.9f, 1.dp.toPx()),
+                    strokeWidth = 1.3.dp.toPx()
+                )
+            }
+            .border(
+                BorderStroke(
+                    1.dp,
+                    Brush.linearGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = if (ext.isDark) 0.50f else 0.95f),
+                            MaterialTheme.colorScheme.primary.copy(alpha = if (ext.isDark) 0.35f else 0.25f),
+                            Color.White.copy(alpha = if (ext.isDark) 0.16f else 0.65f)
+                        ),
+                        start = Offset(0f, 0f),
+                        end = Offset(800f, 200f)
+                    )
+                ),
+                dockShape
+            )
+            .padding(horizontal = 8.dp, vertical = 6.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -92,9 +144,9 @@ fun MyHomeBottomNavBar(
         ) {
             TopTab.entries.forEach { tab ->
                 val isSelected = tab == selectedTab
-                val itemShape = RoundedCornerShape(18.dp)
+                val itemShape = RoundedCornerShape(22.dp)
                 val iconScale by animateFloatAsState(
-                    targetValue = if (isSelected) 1.08f else 1f,
+                    targetValue = if (isSelected) 1.10f else 1f,
                     animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
                     label = "tab_scale"
                 )
@@ -102,25 +154,34 @@ fun MyHomeBottomNavBar(
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .height(60.dp)
+                        .height(58.dp)
                         .testTag(tab.testTag)
                         .clip(itemShape)
                         .background(
                             if (isSelected) {
                                 Brush.verticalGradient(
                                     listOf(
-                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.30f),
-                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.06f)
+                                        MaterialTheme.colorScheme.primary.copy(alpha = if (ext.isDark) 0.34f else 0.22f),
+                                        MaterialTheme.colorScheme.primary.copy(alpha = if (ext.isDark) 0.10f else 0.08f)
                                     )
                                 )
                             } else {
                                 Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent))
                             }
                         )
-                        .border(
-                            width = if (isSelected) 1.dp else 0.dp,
-                            color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.4f) else Color.Transparent,
-                            shape = itemShape
+                        .then(
+                            if (isSelected) {
+                                Modifier.border(
+                                    width = 1.dp,
+                                    brush = Brush.linearGradient(
+                                        listOf(
+                                            Color.White.copy(alpha = if (ext.isDark) 0.45f else 0.8f),
+                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                                        )
+                                    ),
+                                    shape = itemShape
+                                )
+                            } else Modifier
                         )
                         .clickable { onSelectTab(tab) },
                     contentAlignment = Alignment.Center
@@ -129,7 +190,8 @@ fun MyHomeBottomNavBar(
                         Box(
                             modifier = Modifier
                                 .align(Alignment.TopCenter)
-                                .width(26.dp)
+                                .padding(top = 4.dp)
+                                .width(22.dp)
                                 .height(3.dp)
                                 .clip(CircleShape)
                                 .background(MaterialTheme.colorScheme.primary)
@@ -137,20 +199,20 @@ fun MyHomeBottomNavBar(
                     }
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.padding(top = 2.dp)
+                        modifier = Modifier.padding(top = 3.dp)
                     ) {
                         Icon(
                             imageVector = if (isSelected) tab.selectedIcon else tab.unselectedIcon,
                             contentDescription = tab.label,
-                            tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(23.dp).scale(iconScale)
+                            tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                            modifier = Modifier.size(22.dp).scale(iconScale)
                         )
-                        Spacer(modifier = Modifier.height(3.dp))
+                        Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = tab.label,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
                             maxLines = 1
                         )
                     }
@@ -159,3 +221,4 @@ fun MyHomeBottomNavBar(
         }
     }
 }
+

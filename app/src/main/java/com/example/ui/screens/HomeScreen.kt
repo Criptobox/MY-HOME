@@ -111,7 +111,7 @@ fun HomeScreen(
         modifier = modifier
             .fillMaxSize()
             .statusBarsPadding(),
-        contentPadding = PaddingValues(bottom = 112.dp)
+        contentPadding = PaddingValues(bottom = 128.dp)
     ) {
         item {
             // Header row
@@ -122,15 +122,30 @@ fun HomeScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                IconButton(
-                    onClick = onOpenMenu,
-                    modifier = Modifier.testTag("home_menu_button")
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(if (ext.isDark) Color(0x52122B24) else Color(0xBFFFFFFF))
+                        .border(
+                            1.dp,
+                            Brush.linearGradient(
+                                listOf(
+                                    Color.White.copy(alpha = if (ext.isDark) 0.48f else 0.9f),
+                                    Color.White.copy(alpha = if (ext.isDark) 0.12f else 0.4f)
+                                )
+                            ),
+                            CircleShape
+                        )
+                        .clickable(onClick = onOpenMenu)
+                        .testTag("home_menu_button"),
+                    contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Menu,
                         contentDescription = "Abrir menú",
                         tint = MaterialTheme.colorScheme.onBackground,
-                        modifier = Modifier.size(26.dp)
+                        modifier = Modifier.size(23.dp)
                     )
                 }
 
@@ -178,32 +193,46 @@ fun HomeScreen(
                     }
                 }
 
-                Box {
-                    IconButton(
-                        onClick = onOpenAlerts,
-                        modifier = Modifier.testTag("home_alerts_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Notifications,
-                            contentDescription = "Alertas",
-                            tint = MaterialTheme.colorScheme.onBackground,
-                            modifier = Modifier.size(25.dp)
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(if (ext.isDark) Color(0x52122B24) else Color(0xBFFFFFFF))
+                        .border(
+                            1.dp,
+                            Brush.linearGradient(
+                                listOf(
+                                    Color.White.copy(alpha = if (ext.isDark) 0.48f else 0.9f),
+                                    Color.White.copy(alpha = if (ext.isDark) 0.12f else 0.4f)
+                                )
+                            ),
+                            CircleShape
                         )
-                    }
+                        .clickable(onClick = onOpenAlerts)
+                        .testTag("home_alerts_button"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Notifications,
+                        contentDescription = "Alertas",
+                        tint = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.size(22.dp)
+                    )
                     if (uiState.unreadAlertCount > 0) {
                         Box(
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
-                                .padding(top = 8.dp, end = 8.dp)
-                                .size(18.dp)
+                                .padding(top = 6.dp, end = 6.dp)
+                                .size(17.dp)
                                 .clip(CircleShape)
-                                .background(CriticalRed),
+                                .background(CriticalRed)
+                                .border(1.dp, Color.White.copy(alpha = 0.65f), CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = uiState.unreadAlertCount.coerceAtMost(9).toString(),
                                 color = Color.White,
-                                fontSize = 10.sp,
+                                fontSize = 9.sp,
                                 fontWeight = FontWeight.Bold
                             )
                         }
@@ -325,8 +354,9 @@ fun HomeScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 12.dp),
-                    cornerRadius = 18.dp,
-                    borderColor = EmeraldGlow.copy(alpha = 0.28f)
+                    cornerRadius = 22.dp,
+                    borderColor = EmeraldGlow.copy(alpha = 0.45f),
+                    tintColor = EmeraldGlow
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -444,34 +474,24 @@ fun HomeScreen(
 
         item { Spacer(modifier = Modifier.height(14.dp)) }
 
-        // Enhanced Battery summary card with integrated horizontal SOC progress bar & live metrics
+        // Enhanced Frosted Glass Battery Hero Card with integrated SOC progress bar
         item {
-            val battShape = RoundedCornerShape(26.dp)
-            val battBrush = if (ext.isDark) {
-                Brush.horizontalGradient(listOf(BatteryEmeraldTop, BatteryEmeraldBottom))
-            } else {
-                Brush.horizontalGradient(listOf(Color(0xFFD6F7E4), Color.White))
-            }
             val battStatus = when {
                 t == null -> "Sin conexión al equipo"
                 t.isCharging -> "Cargando · +${String.format(Locale("es"), "%,d", t.batteryPowerW).replace(',', ' ')} W"
                 else -> "Descargando · ${String.format(Locale("es"), "%,d", t.batteryPowerW).replace(',', ' ')} W"
             }
 
-            Column(
+            GlassCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
-                    .clip(battShape)
-                    .background(battBrush)
-                    .border(
-                        width = 1.2.dp,
-                        color = if (ext.isDark) EmeraldGlow.copy(alpha = 0.6f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
-                        shape = battShape
-                    )
-                    .clickable(onClick = onOpenBattery)
-                    .testTag("home_battery_card")
-                    .padding(horizontal = 18.dp, vertical = 18.dp)
+                    .testTag("home_battery_card"),
+                borderColor = EmeraldGlow.copy(alpha = 0.72f),
+                tintColor = EmeraldGlow,
+                cornerRadius = 28.dp,
+                contentPadding = 18.dp,
+                onClick = onOpenBattery
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -479,10 +499,26 @@ fun HomeScreen(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(58.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(EmeraldGlow.copy(alpha = if (ext.isDark) 0.18f else 0.18f))
-                            .border(1.dp, EmeraldGlow.copy(alpha = 0.45f), RoundedCornerShape(16.dp)),
+                            .size(60.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(
+                                        EmeraldGlow.copy(alpha = 0.34f),
+                                        EmeraldGlow.copy(alpha = 0.10f)
+                                    )
+                                )
+                            )
+                            .border(
+                                1.dp,
+                                Brush.linearGradient(
+                                    listOf(
+                                        Color.White.copy(alpha = if (ext.isDark) 0.58f else 0.9f),
+                                        EmeraldGlow.copy(alpha = 0.55f)
+                                    )
+                                ),
+                                RoundedCornerShape(18.dp)
+                            ),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -504,16 +540,26 @@ fun HomeScreen(
                         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
                                 text = if (t != null) "${t.batterySocPercent}%" else "—%",
-                                style = MaterialTheme.typography.displayMedium.copy(fontSize = 34.sp, lineHeight = 36.sp),
+                                style = MaterialTheme.typography.displayMedium.copy(
+                                    fontSize = 36.sp,
+                                    lineHeight = 38.sp,
+                                    letterSpacing = (-0.8).sp
+                                ),
                                 color = MaterialTheme.colorScheme.onSurface,
                                 fontWeight = FontWeight.Bold
                             )
                             if (t != null) {
                                 Text(
                                     text = "${formatDecimalEs(t.batteryVoltageV)} V",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(bottom = 5.dp)
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = EmeraldGlow,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier
+                                        .padding(bottom = 6.dp)
+                                        .clip(CircleShape)
+                                        .background(EmeraldGlow.copy(alpha = 0.18f))
+                                        .border(0.8.dp, EmeraldGlow.copy(alpha = 0.45f), CircleShape)
+                                        .padding(horizontal = 8.dp, vertical = 2.5.dp)
                                 )
                             }
                         }
@@ -524,12 +570,21 @@ fun HomeScreen(
                         )
                     }
 
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        contentDescription = "Ver batería",
-                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-                        modifier = Modifier.size(28.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = if (ext.isDark) 0.08f else 0.55f))
+                            .border(0.8.dp, Color.White.copy(alpha = if (ext.isDark) 0.22f else 0.7f), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = "Ver batería",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
                 }
 
                 if (t != null) {
@@ -537,9 +592,10 @@ fun HomeScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(8.dp)
+                            .height(10.dp)
                             .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = if (ext.isDark) 0.4f else 0.08f))
+                            .background(Color.Black.copy(alpha = if (ext.isDark) 0.36f else 0.08f))
+                            .border(0.8.dp, Color.White.copy(alpha = if (ext.isDark) 0.16f else 0.5f), CircleShape)
                     ) {
                         Box(
                             modifier = Modifier
@@ -547,7 +603,7 @@ fun HomeScreen(
                                 .fillMaxHeight()
                                 .clip(CircleShape)
                                 .background(
-                                    Brush.horizontalGradient(listOf(Color(0xFF00C853), EmeraldGlow, Color(0xFF69F0AE)))
+                                    Brush.horizontalGradient(listOf(Color(0xFF00C853), EmeraldGlow, Color(0xFF8CFFBE)))
                                 )
                         )
                     }

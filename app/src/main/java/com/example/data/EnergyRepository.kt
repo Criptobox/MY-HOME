@@ -1,6 +1,9 @@
 package com.example.data
 
 import android.content.Context
+import com.example.data.bluetooth.BleConnectionStatus
+import com.example.data.bluetooth.BleDtuClient
+import com.example.data.bluetooth.BleScannedDevice
 import com.example.data.local.AlertEntity
 import com.example.data.local.AppDatabase
 import com.example.data.local.PreferencesManager
@@ -28,6 +31,7 @@ import com.example.data.notifications.InverterSyncWorker
 import com.example.data.notifications.NotificationHelper
 import com.example.widget.MyHomeEnergyWidget
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
@@ -39,6 +43,10 @@ class EnergyRepository private constructor(private val appContext: Context) {
     private val modbusClient = DtuModbusClient()
     private val httpClient = DtuHttpClient()
     private val lanScanner = LanDeviceScanner()
+    private val bleClient = BleDtuClient(appContext)
+
+    val bleStatus: StateFlow<BleConnectionStatus> = bleClient.status
+    val bleScannedDevices: StateFlow<List<BleScannedDevice>> = bleClient.scannedDevices
 
     val dtuConfig: Flow<DtuConnectionConfig> = prefs.dtuConfig
     val workMode: Flow<WorkMode> = prefs.workMode
@@ -64,6 +72,7 @@ class EnergyRepository private constructor(private val appContext: Context) {
         val previous = dao.getLatestTelemetry()?.toSnapshot()
 
         val result = when (config.protocol) {
+            SyncProtocol.BLUETOOTH_BLE -> bleClient.readTelemetry(config)
             SyncProtocol.MODBUS_TCP, SyncProtocol.DTU_RTU_OVER_TCP -> modbusClient.readTelemetry(config)
             SyncProtocol.HTTP_JSON_API -> httpClient.fetchTelemetry(config)
         }
@@ -95,8 +104,30 @@ class EnergyRepository private constructor(private val appContext: Context) {
 
     suspend fun saveDtuConfig(config: DtuConnectionConfig) {
         prefs.saveDtuConfig(config)
-        InverterSyncWorker.schedule(appContext, config.autoSyncEnabled && config.isConfigured)
+        InverterSyncWorker.schedule(
+            context = appContext,
+            enabled = config.autoSyncEnabled && config.isConfigured,
+            requireNetwork = config.protocol != SyncProtocol.BLUETOOTH_BLE
+        )
     }
+
+    fun bleRequiredPermissions(): Array<String> = bleClient.requiredPermissions()
+
+    fun hasBlePermissions(): Boolean = bleClient.hasPermissions()
+
+    fun refreshBleState() = bleClient.refreshAdapterState()
+
+    fun startBleScan(): String? = bleClient.startScan()
+
+    fun stopBleScan() = bleClient.stopScan()
+
+    suspend fun connectBle(address: String, name: String): Boolean = bleClient.connect(address, name)
+
+    fun disconnectBle() = bleClient.disconnect()
+
+    fun selectBleCharacteristic(uuid: String, asWrite: Boolean) = bleClient.selectCharacteristic(uuid, asWrite)
+
+    fun clearBleLog() = bleClient.clearLog()
 
     suspend fun scanLanDevices(onProgress: (Float) -> Unit): List<DiscoveredDevice> {
         return lanScanner.scanLocalSubnet(appContext, onProgress)
@@ -104,7 +135,14 @@ class EnergyRepository private constructor(private val appContext: Context) {
 
     suspend fun writeModbusRegister(registerAddress: Int, value: Int): SyncResult {
         val config = prefs.dtuConfig.first()
-        val result = modbusClient.writeSingleRegister(config, registerAddress, value)
+        val result = when (config.protocol) {
+            SyncProtocol.BLUETOOTH_BLE -> bleClient.writeSingleRegister(config, registerAddress, value)
+            SyncProtocol.MODBUS_TCP, SyncProtocol.DTU_RTU_OVER_TCP -> modbusClient.writeSingleRegister(config, registerAddress, value)
+            SyncProtocol.HTTP_JSON_API -> SyncResult(
+                success = false,
+                message = "La escritura Modbus FC 0x06 solo está disponible por Bluetooth BLE, Modbus TCP o DTU TCP."
+            )
+        }
         if (result.success) {
             addAndNotifyAlert(
                 title = "Comando remoto enviado",

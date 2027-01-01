@@ -36,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
@@ -229,27 +230,52 @@ private fun FlowNodeBadge(
     modifier: Modifier = Modifier
 ) {
     val ext = LocalMyHomeColors.current
-    val shape = RoundedCornerShape(if (isCenter) 20.dp else 16.dp)
+    val shape = RoundedCornerShape(if (isCenter) 22.dp else 18.dp)
     val bg = if (ext.isDark) {
-        if (isCenter) Color(0xFF0E2C22) else Color(0xFF0B1814)
+        if (isCenter) {
+            Brush.linearGradient(
+                listOf(accent.copy(alpha = 0.28f), Color(0x99081E17), Color(0x8805130E))
+            )
+        } else {
+            Brush.linearGradient(
+                listOf(accent.copy(alpha = 0.16f), Color(0x80091B16))
+            )
+        }
     } else {
-        Color.White
+        Brush.linearGradient(listOf(Color(0xE8FFFFFF), accent.copy(alpha = 0.10f)))
     }
+
+    val rimBrush = Brush.linearGradient(
+        listOf(
+            Color.White.copy(alpha = if (ext.isDark) 0.58f else 0.95f),
+            accent.copy(alpha = if (isCenter) 0.85f else 0.60f),
+            Color.White.copy(alpha = if (ext.isDark) 0.15f else 0.50f)
+        )
+    )
 
     Column(
         modifier = modifier
             .clip(shape)
             .background(bg)
-            .border(if (isCenter) 1.6.dp else 1.dp, accent.copy(alpha = if (isCenter) 0.8f else 0.55f), shape)
-            .padding(horizontal = if (isCenter) 14.dp else 10.dp, vertical = if (isCenter) 9.dp else 6.dp),
+            .border(if (isCenter) 1.5.dp else 1.dp, rimBrush, shape)
+            .padding(horizontal = if (isCenter) 15.dp else 11.dp, vertical = if (isCenter) 10.dp else 7.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = accent,
-            modifier = Modifier.size(if (isCenter) 22.dp else 18.dp)
-        )
+        Box(
+            modifier = Modifier
+                .size(if (isCenter) 30.dp else 24.dp)
+                .clip(CircleShape)
+                .background(accent.copy(alpha = if (ext.isDark) 0.22f else 0.16f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = accent,
+                modifier = Modifier.size(if (isCenter) 18.dp else 14.dp)
+            )
+        }
+        Spacer(modifier = Modifier.height(2.dp))
         Text(
             text = value,
             style = MaterialTheme.typography.labelLarge.copy(fontSize = if (isCenter) 12.sp else 11.sp),

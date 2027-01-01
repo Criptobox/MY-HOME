@@ -68,7 +68,7 @@ fun DevicesScreen(
         modifier = modifier
             .fillMaxSize()
             .statusBarsPadding(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 112.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 128.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
@@ -147,8 +147,9 @@ fun DevicesScreen(
         item {
             GlassCard(
                 modifier = Modifier.fillMaxWidth(),
-                cornerRadius = 22.dp,
-                borderColor = GridBlue.copy(alpha = 0.4f),
+                cornerRadius = 24.dp,
+                borderColor = GridBlue.copy(alpha = 0.55f),
+                tintColor = GridBlue,
                 onClick = onOpenEnergy
             ) {
                 Row(
@@ -237,8 +238,9 @@ private fun DeviceAssetCard(
     val placeholder = if (isPreview) painterResource(imageRes) else null
     GlassCard(
         modifier = Modifier.fillMaxWidth(),
-        cornerRadius = 22.dp,
-        borderColor = accentColor.copy(alpha = 0.4f),
+        cornerRadius = 24.dp,
+        borderColor = accentColor.copy(alpha = 0.55f),
+        tintColor = accentColor,
         onClick = onClick
     ) {
         Row(

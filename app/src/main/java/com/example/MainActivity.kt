@@ -295,6 +295,15 @@ private fun MyHomeAppRoot(viewModel: MainViewModel) {
                             onToggleDemo = viewModel::setDemoPreview,
                             onStartLanScan = viewModel::startLanScan,
                             onSendRemoteModbus = viewModel::sendRemoteModbusCommand,
+                            onStartBleScan = viewModel::startBleScan,
+                            onStopBleScan = viewModel::stopBleScan,
+                            onConnectBle = viewModel::connectBleDevice,
+                            onDisconnectBle = viewModel::disconnectBle,
+                            onSelectBleCharacteristic = viewModel::selectBleCharacteristic,
+                            onClearBleLog = viewModel::clearBleLog,
+                            onRefreshBleState = viewModel::refreshBleState,
+                            bleRequiredPermissions = viewModel.bleRequiredPermissions(),
+                            hasBlePermissions = viewModel::hasBlePermissions,
                             onToast = viewModel::showToast
                         )
                     }
@@ -357,7 +366,7 @@ private fun MyHomeAppRoot(viewModel: MainViewModel) {
                     hostState = snackbarHostState,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .padding(bottom = 96.dp, start = 16.dp, end = 16.dp)
+                        .padding(bottom = 112.dp, start = 16.dp, end = 16.dp)
                 )
 
                 MyHomeBottomNavBar(

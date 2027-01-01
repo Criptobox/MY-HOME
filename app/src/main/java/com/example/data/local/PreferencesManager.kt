@@ -27,6 +27,8 @@ class PreferencesManager(private val context: Context) {
         val DEVICE_NAME = stringPreferencesKey("device_name")
         val PROTOCOL = stringPreferencesKey("sync_protocol")
         val REGISTER_PRESET = stringPreferencesKey("register_preset")
+        val BLE_MAC = stringPreferencesKey("ble_mac_address")
+        val BLE_NAME = stringPreferencesKey("ble_device_name")
         val HOST = stringPreferencesKey("dtu_host")
         val PORT = intPreferencesKey("dtu_port")
         val SLAVE_ID = intPreferencesKey("dtu_slave_id")
@@ -62,9 +64,11 @@ class PreferencesManager(private val context: Context) {
             deviceName = prefs[Keys.DEVICE_NAME] ?: "Inversor Híbrido",
             dtuModel = "DTU WBS1-V001",
             protocol = prefs[Keys.PROTOCOL]?.let { runCatching { SyncProtocol.valueOf(it) }.getOrNull() }
-                ?: SyncProtocol.MODBUS_TCP,
+                ?: SyncProtocol.BLUETOOTH_BLE,
             registerPreset = prefs[Keys.REGISTER_PRESET]?.let { runCatching { RegisterPreset.valueOf(it) }.getOrNull() }
                 ?: RegisterPreset.HYBRID_SRNE_POWMR,
+            bleMacAddress = prefs[Keys.BLE_MAC] ?: "",
+            bleDeviceName = prefs[Keys.BLE_NAME] ?: "",
             host = prefs[Keys.HOST] ?: "",
             port = prefs[Keys.PORT] ?: 502,
             slaveId = prefs[Keys.SLAVE_ID] ?: 1,
@@ -120,6 +124,8 @@ class PreferencesManager(private val context: Context) {
             prefs[Keys.DEVICE_NAME] = config.deviceName.trim().ifEmpty { "Inversor Híbrido" }
             prefs[Keys.PROTOCOL] = config.protocol.name
             prefs[Keys.REGISTER_PRESET] = config.registerPreset.name
+            prefs[Keys.BLE_MAC] = config.bleMacAddress.trim()
+            prefs[Keys.BLE_NAME] = config.bleDeviceName.trim()
             prefs[Keys.HOST] = config.host.trim()
             prefs[Keys.PORT] = config.port.coerceIn(1, 65535)
             prefs[Keys.SLAVE_ID] = config.slaveId.coerceIn(1, 247)

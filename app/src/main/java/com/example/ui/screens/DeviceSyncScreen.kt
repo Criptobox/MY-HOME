@@ -1,9 +1,18 @@
 package com.example.ui.screens
 
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothManager
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,22 +22,34 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Bluetooth
+import androidx.compose.material.icons.filled.BluetoothConnected
+import androidx.compose.material.icons.filled.BluetoothSearching
 import androidx.compose.material.icons.filled.Cable
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.LinkOff
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.AlertDialog
@@ -42,10 +63,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,11 +83,16 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.data.bluetooth.BleCharacteristicInfo
+import com.example.data.bluetooth.BleScannedDevice
 import com.example.data.model.ConnectionState
 import com.example.data.model.DtuConnectionConfig
 import com.example.data.model.RegisterPreset
@@ -87,6 +116,15 @@ fun DeviceSyncScreen(
     onToggleDemo: (Boolean) -> Unit,
     onStartLanScan: () -> Unit,
     onSendRemoteModbus: (Int, Int, String) -> Unit,
+    onStartBleScan: () -> Unit,
+    onStopBleScan: () -> Unit,
+    onConnectBle: (String, String) -> Unit,
+    onDisconnectBle: () -> Unit,
+    onSelectBleCharacteristic: (String, Boolean) -> Unit,
+    onClearBleLog: () -> Unit,
+    onRefreshBleState: () -> Unit,
+    bleRequiredPermissions: Array<String>,
+    hasBlePermissions: () -> Boolean,
     onToast: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -107,6 +145,90 @@ fun DeviceSyncScreen(
     var pendingCommand by remember { mutableStateOf<Triple<Int, Int, String>?>(null) }
     var remoteRegText by remember { mutableStateOf("0xE204") }
     var remoteValText by remember { mutableStateOf("2") }
+    var gattPanelExpanded by remember { mutableStateOf(true) }
+
+    DisposableEffect(Unit) {
+        onRefreshBleState()
+        onDispose {
+            onStopBleScan()
+        }
+    }
+
+    val enableBtLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        onRefreshBleState()
+        val adp = context.getSystemService(BluetoothManager::class.java)?.adapter
+        if (adp?.isEnabled == true && hasBlePermissions()) {
+            onStartBleScan()
+        }
+    }
+
+    val blePermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        onRefreshBleState()
+        if (results.values.all { it }) {
+            val adp = context.getSystemService(BluetoothManager::class.java)?.adapter
+            if (adp == null) {
+                onToast("Este dispositivo no tiene Bluetooth.")
+            } else if (!adp.isEnabled) {
+                runCatching { enableBtLauncher.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)) }
+                    .onFailure { onToast("Activa el Bluetooth en Ajustes del teléfono.") }
+            } else {
+                onStartBleScan()
+            }
+        } else {
+            onToast("Concede permisos de Bluetooth para buscar el DTU sin internet.")
+        }
+    }
+
+    fun triggerBleScan() {
+        onRefreshBleState()
+        val adp = context.getSystemService(BluetoothManager::class.java)?.adapter
+        if (adp == null) {
+            onToast("Este dispositivo no tiene hardware Bluetooth.")
+            return
+        }
+        if (!hasBlePermissions()) {
+            blePermissionLauncher.launch(bleRequiredPermissions)
+            return
+        }
+        if (!adp.isEnabled) {
+            runCatching { enableBtLauncher.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)) }
+                .onFailure { onToast("Activa el Bluetooth en Ajustes del teléfono.") }
+            return
+        }
+        onStartBleScan()
+    }
+
+    fun copyDiagnosticLog() {
+        val ble = uiState.bleStatus
+        val text = buildString {
+            appendLine("=== MY HOME • Diagnóstico BLE DTU WBS1-V001 ===")
+            appendLine("Dispositivo: ${ble.connectedName.ifBlank { initial.bleDeviceName }} (${ble.connectedAddress.ifBlank { initial.bleMacAddress }})")
+            appendLine("TX: ${ble.selectedWriteUuid}")
+            appendLine("RX/Notify: ${ble.selectedNotifyUuid}")
+            if (ble.characteristics.isNotEmpty()) {
+                appendLine("--- Características GATT ---")
+                ble.characteristics.forEach { c ->
+                    val flags = buildList {
+                        if (c.canRead) add("R")
+                        if (c.canWrite) add("W")
+                        if (c.canNotify) add("N")
+                    }.joinToString("/")
+                    appendLine("SVC ${c.serviceUuid} | CHR ${c.uuid} [$flags]")
+                }
+            }
+            if (ble.packetLog.isNotEmpty()) {
+                appendLine("--- Log HEX/ASCII ---")
+                ble.packetLog.forEach { appendLine(it) }
+            }
+        }
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        clipboard?.setPrimaryClip(ClipData.newPlainText("MY HOME BLE Log", text))
+        onToast("Diagnóstico BLE y log copiados al portapapeles")
+    }
 
     fun launchQrScanner() {
         runCatching {
@@ -149,6 +271,8 @@ fun DeviceSyncScreen(
             dtuModel = "DTU WBS1-V001",
             protocol = protocol,
             registerPreset = preset,
+            bleMacAddress = initial.bleMacAddress,
+            bleDeviceName = initial.bleDeviceName,
             host = host.trim(),
             port = portText.toIntOrNull()?.coerceIn(1, 65535) ?: protocol.defaultPort,
             slaveId = slaveIdText.toIntOrNull()?.coerceIn(1, 247) ?: 1,
@@ -166,7 +290,7 @@ fun DeviceSyncScreen(
         modifier = modifier
             .fillMaxSize()
             .statusBarsPadding(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 112.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 128.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
@@ -202,7 +326,9 @@ fun DeviceSyncScreen(
         item {
             GlassCard(
                 modifier = Modifier.fillMaxWidth(),
-                borderColor = EmeraldGlow.copy(alpha = 0.45f)
+                borderColor = EmeraldGlow.copy(alpha = 0.58f),
+                tintColor = EmeraldGlow,
+                cornerRadius = 26.dp
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -263,107 +389,425 @@ fun DeviceSyncScreen(
             }
         }
 
-        // Quick Auto-Discovery Tools: LAN Scanner + QR Scanner
-        item {
-            GlassCard(
-                modifier = Modifier.fillMaxWidth(),
-                borderColor = GridBlue.copy(alpha = 0.4f)
-            ) {
-                Text(
-                    text = "Detección rápida",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                Row(
+        // Primary offline Bluetooth BLE card
+        if (protocol == SyncProtocol.BLUETOOTH_BLE) {
+            item {
+                val ble = uiState.bleStatus
+                val bleBadgeColor = when {
+                    ble.isConnected -> EmeraldGlow
+                    ble.isScanning -> GridBlue
+                    !ble.isBluetoothEnabled -> WarningAmber
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                }
+                val bleBadgeLabel = when {
+                    ble.isConnected -> "Conectado"
+                    ble.isScanning -> "Buscando..."
+                    !ble.isBluetoothAvailable -> "No disponible"
+                    !ble.isBluetoothEnabled -> "BT apagado"
+                    else -> "Desconectado"
+                }
+
+                GlassCard(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    borderColor = if (ble.isConnected) EmeraldGlow.copy(alpha = 0.7f) else GridBlue.copy(alpha = 0.55f),
+                    tintColor = if (ble.isConnected) EmeraldGlow else GridBlue,
+                    cornerRadius = 26.dp
                 ) {
-                    Button(
-                        onClick = onStartLanScan,
-                        enabled = !uiState.isScanningLan,
-                        modifier = Modifier.weight(1f).height(48.dp).testTag("sync_scan_lan_button"),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = GridBlue,
-                            contentColor = Color.White
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = when {
+                                ble.isConnected -> Icons.Filled.BluetoothConnected
+                                ble.isScanning -> Icons.Filled.BluetoothSearching
+                                else -> Icons.Filled.Bluetooth
+                            },
+                            contentDescription = "Bluetooth BLE sin internet",
+                            tint = bleBadgeColor,
+                            modifier = Modifier.size(24.dp)
                         )
-                    ) {
-                        Icon(Icons.Filled.Radar, null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(if (uiState.isScanningLan) "Buscando..." else "Escanear LAN", maxLines = 1)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Bluetooth BLE (Sin internet)",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = ble.statusText,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2
+                            )
+                        }
+                        Surface(
+                            shape = CircleShape,
+                            color = bleBadgeColor.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, bleBadgeColor.copy(alpha = 0.5f))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(bleBadgeColor)
+                                )
+                                Text(
+                                    text = bleBadgeLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = bleBadgeColor,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
                     }
 
-                    OutlinedButton(
-                        onClick = ::launchQrScanner,
-                        modifier = Modifier.weight(1f).height(48.dp).testTag("sync_scan_qr_button"),
-                        shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.dp, EmeraldGlow.copy(alpha = 0.55f))
-                    ) {
-                        Icon(Icons.Filled.QrCodeScanner, null, tint = EmeraldGlow, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Escanear QR", color = EmeraldGlow, maxLines = 1)
-                    }
-                }
-
-                if (uiState.isScanningLan) {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    LinearProgressIndicator(
-                        progress = { uiState.lanScanProgress.coerceIn(0f, 1f) },
-                        modifier = Modifier.fillMaxWidth().clip(CircleShape),
-                        color = GridBlue
-                    )
-                    Text(
-                        text = "Explorando puertos 502 / 8899 / 80 en tu red Wi-Fi (${(uiState.lanScanProgress * 100).toInt()}%)...",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 4.dp)
-                    )
-                }
-
-                if (uiState.discoveredDevices.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Text(
-                        text = "Equipos detectados (toca para usar):",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = EmeraldGlow
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    uiState.discoveredDevices.forEach { dev ->
+                    if (initial.bleMacAddress.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(10.dp))
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 4.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(EmeraldGlow.copy(alpha = 0.1f))
-                                .border(1.dp, EmeraldGlow.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
-                                .clickable {
-                                    protocol = dev.protocol
-                                    if (dev.protocol == SyncProtocol.HTTP_JSON_API) {
-                                        httpUrl = "http://${dev.host}/status"
-                                    } else {
-                                        host = dev.host
-                                        portText = dev.port.toString()
-                                    }
-                                    onToast("Seleccionado ${dev.host}:${dev.port}")
-                                }
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                .background(EmeraldGlow.copy(alpha = 0.08f))
+                                .border(1.dp, EmeraldGlow.copy(alpha = 0.3f), RoundedCornerShape(12.dp))
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "${dev.host}:${dev.port}",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
+                                    text = "Equipo guardado",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = EmeraldGlow
                                 )
                                 Text(
-                                    text = "${dev.protocol.label} • ${dev.latencyMs} ms",
+                                    text = "${initial.bleDeviceName.ifBlank { "DTU BLE" }} • ${initial.bleMacAddress}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Button(
+                        onClick = {
+                            if (ble.isScanning) onStopBleScan() else triggerBleScan()
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("sync_ble_scan_button"),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (ble.isScanning) WarningAmber else EmeraldGlow,
+                            contentColor = Color(0xFF041711)
+                        )
+                    ) {
+                        Icon(
+                            imageVector = if (ble.isScanning) Icons.Filled.BluetoothSearching else Icons.Filled.Bluetooth,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = if (ble.isScanning) "Detener búsqueda" else "Buscar DTU por Bluetooth",
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    if (ble.isConnected) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Button(
+                                onClick = { onTestAndSync(buildConfig()) },
+                                enabled = !uiState.isSyncing,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("sync_ble_read_button"),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = GridBlue,
+                                    contentColor = Color.White
+                                )
+                            ) {
+                                Icon(Icons.Filled.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Leer datos", maxLines = 1)
+                            }
+                            OutlinedButton(
+                                onClick = onDisconnectBle,
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("sync_ble_disconnect_button"),
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, CriticalRed.copy(alpha = 0.6f))
+                            ) {
+                                Icon(Icons.Filled.LinkOff, contentDescription = "Desconectar", tint = CriticalRed, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Salir", color = CriticalRed)
+                            }
+                        }
+                    }
+
+                    if (ble.isScanning) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        LinearProgressIndicator(
+                            modifier = Modifier.fillMaxWidth().clip(CircleShape),
+                            color = EmeraldGlow
+                        )
+                    }
+
+                    if (uiState.bleDevices.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            text = "Equipos BLE encontrados (${uiState.bleDevices.size}):",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = EmeraldGlow
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            uiState.bleDevices.forEach { dev ->
+                                BleDeviceRow(
+                                    device = dev,
+                                    isActive = ble.isConnected && ble.connectedAddress.equals(dev.address, ignoreCase = true),
+                                    onConnect = { onConnectBle(dev.address, dev.name) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // GATT Characteristics & Raw HEX/ASCII Diagnostic Log
+            if (uiState.bleStatus.isConnected || uiState.bleStatus.packetLog.isNotEmpty()) {
+                item {
+                    val ble = uiState.bleStatus
+                    GlassCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        borderColor = GridBlue.copy(alpha = 0.4f)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { gattPanelExpanded = !gattPanelExpanded }
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Terminal,
+                                contentDescription = null,
+                                tint = GridBlue,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Diagnóstico GATT y Log HEX/ASCII",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Icon(
+                                imageVector = if (gattPanelExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                                contentDescription = if (gattPanelExpanded) "Contraer" else "Expandir",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        if (gattPanelExpanded) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = ::copyDiagnosticLog,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("sync_ble_copy_log_button"),
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, EmeraldGlow.copy(alpha = 0.55f))
+                                ) {
+                                    Icon(Icons.Filled.ContentCopy, contentDescription = null, tint = EmeraldGlow, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Copiar log", color = EmeraldGlow, maxLines = 1)
+                                }
+                                OutlinedButton(
+                                    onClick = onClearBleLog,
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .testTag("sync_ble_clear_log_button"),
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                                ) {
+                                    Icon(Icons.Filled.DeleteOutline, contentDescription = "Limpiar log", modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Limpiar", maxLines = 1)
+                                }
+                            }
+
+                            if (ble.characteristics.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Text(
+                                    text = "Canales GATT detectados (elige TX y RX si hace falta):",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    ble.characteristics.forEach { info ->
+                                        BleCharacteristicRow(
+                                            info = info,
+                                            isSelectedTx = ble.selectedWriteUuid.equals(info.uuid, ignoreCase = true),
+                                            isSelectedRx = ble.selectedNotifyUuid.equals(info.uuid, ignoreCase = true),
+                                            onSelectTx = { onSelectBleCharacteristic(info.uuid, true) },
+                                            onSelectRx = { onSelectBleCharacteristic(info.uuid, false) }
+                                        )
+                                    }
+                                }
                             }
-                            Text("Usar", color = EmeraldGlow, fontWeight = FontWeight.Bold)
+
+                            if (ble.packetLog.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 90.dp, max = 210.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(Color(0xFF03110C))
+                                        .border(1.dp, EmeraldGlow.copy(alpha = 0.25f), RoundedCornerShape(12.dp))
+                                        .padding(10.dp)
+                                        .verticalScroll(rememberScrollState())
+                                        .horizontalScroll(rememberScrollState())
+                                ) {
+                                    Text(
+                                        text = ble.packetLog.joinToString("\n"),
+                                        color = EmeraldGlow.copy(alpha = 0.92f),
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 11.sp,
+                                        lineHeight = 16.sp
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            // Quick Auto-Discovery Tools for Wi-Fi / LAN protocols
+            item {
+                GlassCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    borderColor = GridBlue.copy(alpha = 0.4f)
+                ) {
+                    Text(
+                        text = "Detección rápida en red local",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Button(
+                            onClick = onStartLanScan,
+                            enabled = !uiState.isScanningLan,
+                            modifier = Modifier.weight(1f).height(48.dp).testTag("sync_scan_lan_button"),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = GridBlue,
+                                contentColor = Color.White
+                            )
+                        ) {
+                            Icon(Icons.Filled.Radar, null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(if (uiState.isScanningLan) "Buscando..." else "Escanear LAN", maxLines = 1)
+                        }
+
+                        OutlinedButton(
+                            onClick = ::launchQrScanner,
+                            modifier = Modifier.weight(1f).height(48.dp).testTag("sync_scan_qr_button"),
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, EmeraldGlow.copy(alpha = 0.55f))
+                        ) {
+                            Icon(Icons.Filled.QrCodeScanner, null, tint = EmeraldGlow, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Escanear QR", color = EmeraldGlow, maxLines = 1)
+                        }
+                    }
+
+                    if (uiState.isScanningLan) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        LinearProgressIndicator(
+                            progress = { uiState.lanScanProgress.coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth().clip(CircleShape),
+                            color = GridBlue
+                        )
+                        Text(
+                            text = "Explorando puertos 502 / 8899 / 80 en tu red Wi-Fi (${(uiState.lanScanProgress * 100).toInt()}%)...",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                    }
+
+                    if (uiState.discoveredDevices.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            text = "Equipos detectados (toca para usar):",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = EmeraldGlow
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        uiState.discoveredDevices.forEach { dev ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 4.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(EmeraldGlow.copy(alpha = 0.1f))
+                                    .border(1.dp, EmeraldGlow.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        protocol = dev.protocol
+                                        if (dev.protocol == SyncProtocol.HTTP_JSON_API) {
+                                            httpUrl = "http://${dev.host}/status"
+                                        } else {
+                                            host = dev.host
+                                            portText = dev.port.toString()
+                                        }
+                                        onToast("Seleccionado ${dev.host}:${dev.port}")
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "${dev.host}:${dev.port}",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = "${dev.protocol.label} • ${dev.latencyMs} ms",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Text("Usar", color = EmeraldGlow, fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
                 }
@@ -394,7 +838,11 @@ fun DeviceSyncScreen(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "El firmware de fábrica (app HY POWER) envía datos cifrados a su nube propietaria. Para sincronizar localmente usa tu pasarela RS485→WiFi/Ethernet (Modbus TCP 502 / TCP 8899) o un puente local HTTP/ESPHome.",
+                            text = if (protocol == SyncProtocol.BLUETOOTH_BLE) {
+                                "El DTU WBS1-V001 (chip ESP32-C3 / app HY POWER) usa Bluetooth para vinculación local sin internet, y algunos firmwares emplean UUIDs o tramas propietarias en vez de Modbus RTU abierto. Si conecta pero no lee valores automáticamente, abre Diagnóstico GATT, pulsa Copiar log y compártenos los bytes HEX para ajustar el lector exacto."
+                            } else {
+                                "El firmware de fábrica (app HY POWER) envía datos cifrados a su nube propietaria. Para leer por red local usa una pasarela RS485→WiFi/Ethernet (Modbus TCP 502 / TCP 8899) o un puente local HTTP/ESPHome."
+                            },
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -461,7 +909,7 @@ fun DeviceSyncScreen(
         item {
             GlassCard(modifier = Modifier.fillMaxWidth()) {
                 Text(
-                    text = "Parámetros de red",
+                    text = if (protocol == SyncProtocol.BLUETOOTH_BLE) "Parámetros Bluetooth y Modbus" else "Parámetros de red",
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                     fontWeight = FontWeight.Bold
@@ -494,24 +942,26 @@ fun DeviceSyncScreen(
                         modifier = Modifier.fillMaxWidth()
                     )
                 } else {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        OutlinedTextField(
-                            value = host,
-                            onValueChange = { host = it },
-                            label = { Text("IP local") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1.7f).testTag("sync_host_input")
-                        )
-                        OutlinedTextField(
-                            value = portText,
-                            onValueChange = { portText = it.filter(Char::isDigit) },
-                            label = { Text("Puerto") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            singleLine = true,
-                            modifier = Modifier.weight(0.9f).testTag("sync_port_input")
-                        )
+                    if (protocol != SyncProtocol.BLUETOOTH_BLE) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            OutlinedTextField(
+                                value = host,
+                                onValueChange = { host = it },
+                                label = { Text("IP local") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1.7f).testTag("sync_host_input")
+                            )
+                            OutlinedTextField(
+                                value = portText,
+                                onValueChange = { portText = it.filter(Char::isDigit) },
+                                label = { Text("Puerto") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                singleLine = true,
+                                modifier = Modifier.weight(0.9f).testTag("sync_port_input")
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
                     }
-                    Spacer(modifier = Modifier.height(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         OutlinedTextField(
                             value = slaveIdText,
@@ -647,7 +1097,7 @@ fun DeviceSyncScreen(
                 }
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Envía comandos de escritura de registro directo a tu pasarela Modbus TCP / 8899.",
+                    text = "Envía comandos de escritura de registro directo por Bluetooth BLE, Modbus TCP o DTU 8899.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -792,6 +1242,164 @@ fun DeviceSyncScreen(
                 TextButton(onClick = { pendingCommand = null }) { Text("Cancelar") }
             }
         )
+    }
+}
+
+@Composable
+private fun BleDeviceRow(
+    device: BleScannedDevice,
+    isActive: Boolean,
+    onConnect: () -> Unit
+) {
+    val accent = when {
+        isActive -> EmeraldGlow
+        device.isLikelyInverter -> EmeraldGlow.copy(alpha = 0.85f)
+        else -> GridBlue
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(accent.copy(alpha = if (device.isLikelyInverter || isActive) 0.12f else 0.06f))
+            .border(1.dp, accent.copy(alpha = if (isActive) 0.7f else 0.35f), RoundedCornerShape(12.dp))
+            .clickable(onClick = onConnect)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = if (isActive) Icons.Filled.BluetoothConnected else Icons.Filled.Bluetooth,
+            contentDescription = device.name,
+            tint = accent,
+            modifier = Modifier.size(22.dp)
+        )
+        Spacer(modifier = Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = device.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (device.isLikelyInverter) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = EmeraldGlow.copy(alpha = 0.2f)
+                    ) {
+                        Text(
+                            text = "DTU?",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = EmeraldGlow,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                        )
+                    }
+                }
+            }
+            Text(
+                text = "${device.address} • ${device.rssi} dBm",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        TextButton(
+            onClick = onConnect,
+            modifier = Modifier.minimumInteractiveComponentSize()
+        ) {
+            Text(
+                text = if (isActive) "Leer" else "Conectar",
+                color = accent,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
+}
+
+@Composable
+private fun BleCharacteristicRow(
+    info: BleCharacteristicInfo,
+    isSelectedTx: Boolean,
+    isSelectedRx: Boolean,
+    onSelectTx: () -> Unit,
+    onSelectRx: () -> Unit
+) {
+    val flags = buildList {
+        if (info.canRead) add("R")
+        if (info.canWrite) add("W")
+        if (info.canNotify) add("N")
+    }.joinToString("·")
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f))
+            .border(
+                1.dp,
+                if (isSelectedTx || isSelectedRx) EmeraldGlow.copy(alpha = 0.5f)
+                else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f),
+                RoundedCornerShape(10.dp)
+            )
+            .padding(horizontal = 10.dp, vertical = 8.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "CHR ${info.shortUuid}  [$flags]",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "SVC ${info.shortServiceUuid}",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (info.canWrite) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (isSelectedTx) EmeraldGlow else Color.Transparent,
+                    border = BorderStroke(1.dp, EmeraldGlow.copy(alpha = 0.6f)),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clickable(onClick = onSelectTx)
+                ) {
+                    Text(
+                        text = "TX",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isSelectedTx) Color(0xFF041711) else EmeraldGlow,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                }
+            }
+            if (info.canNotify) {
+                Spacer(modifier = Modifier.width(6.dp))
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (isSelectedRx) GridBlue else Color.Transparent,
+                    border = BorderStroke(1.dp, GridBlue.copy(alpha = 0.6f)),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clickable(onClick = onSelectRx)
+                ) {
+                    Text(
+                        text = "RX",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isSelectedRx) Color.White else GridBlue,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                }
+            }
+        }
     }
 }
 

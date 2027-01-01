@@ -104,7 +104,7 @@ fun SettingsScreen(
         modifier = modifier
             .fillMaxSize()
             .statusBarsPadding(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 112.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 128.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
@@ -132,8 +132,9 @@ fun SettingsScreen(
         item {
             GlassCard(
                 modifier = Modifier.fillMaxWidth(),
-                cornerRadius = 22.dp,
-                borderColor = connColor.copy(alpha = 0.4f),
+                cornerRadius = 24.dp,
+                borderColor = connColor.copy(alpha = 0.55f),
+                tintColor = connColor,
                 onClick = onOpenSync
             ) {
                 Row(
@@ -187,39 +188,38 @@ fun SettingsScreen(
             }
         }
 
-        // Featured Work Mode card with specular glow
+        // Featured frosted glass Work Mode card with specular glow
         item {
-            val shape = RoundedCornerShape(24.dp)
-            val bg = if (ext.isDark) {
-                Brush.horizontalGradient(listOf(BatteryEmeraldTop, BatteryEmeraldBottom))
-            } else {
-                Brush.horizontalGradient(listOf(Color(0xFFD6F7E4), Color.White))
-            }
-            Box(
+            GlassCard(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(shape)
-                    .background(bg)
-                    .border(
-                        1.2.dp,
-                        Brush.verticalGradient(listOf(EmeraldGlow.copy(alpha = 0.75f), EmeraldGlow.copy(alpha = 0.25f))),
-                        shape
-                    )
-                    .clickable { showWorkModeDialog = true }
-                    .testTag("settings_work_mode_card")
+                    .testTag("settings_work_mode_card"),
+                borderColor = EmeraldGlow.copy(alpha = 0.72f),
+                tintColor = EmeraldGlow,
+                cornerRadius = 26.dp,
+                contentPadding = 18.dp,
+                onClick = { showWorkModeDialog = true }
             ) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 18.dp, vertical = 18.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(48.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(SolarGold.copy(alpha = 0.18f))
-                            .border(1.dp, SolarGold.copy(alpha = 0.45f), RoundedCornerShape(14.dp)),
+                            .size(50.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(SolarGold.copy(alpha = 0.30f), SolarGold.copy(alpha = 0.10f))
+                                )
+                            )
+                            .border(
+                                1.dp,
+                                Brush.linearGradient(
+                                    listOf(Color.White.copy(alpha = if (ext.isDark) 0.55f else 0.9f), SolarGold.copy(alpha = 0.6f))
+                                ),
+                                RoundedCornerShape(16.dp)
+                            ),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -245,7 +245,7 @@ fun SettingsScreen(
                         Text(
                             text = uiState.workMode.subtitle,
                             style = MaterialTheme.typography.labelSmall,
-                            color = EmeraldGlow.copy(alpha = 0.9f)
+                            color = EmeraldGlow
                         )
                     }
                     Icon(
@@ -276,8 +276,13 @@ fun SettingsScreen(
                     iconTint = EmeraldGlow,
                     title = "Sincronizar equipo DTU WBS1-V001",
                     subtitle = if (uiState.dtuConfig.isConfigured) {
-                        uiState.dtuConfig.host.ifBlank { uiState.dtuConfig.httpUrl }
-                    } else "Escáner LAN, QR y control Modbus",
+                        when (uiState.dtuConfig.protocol) {
+                            com.example.data.model.SyncProtocol.BLUETOOTH_BLE ->
+                                "BLE: ${uiState.dtuConfig.bleDeviceName.ifBlank { uiState.dtuConfig.bleMacAddress }}"
+                            com.example.data.model.SyncProtocol.HTTP_JSON_API -> uiState.dtuConfig.httpUrl
+                            else -> uiState.dtuConfig.host
+                        }
+                    } else "Bluetooth sin internet, LAN y QR",
                     testTag = "settings_sync_dtu",
                     onClick = onOpenSync
                 )

@@ -4,6 +4,8 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.EnergyRepository
+import com.example.data.bluetooth.BleConnectionStatus
+import com.example.data.bluetooth.BleScannedDevice
 import com.example.data.model.AlertCategory
 import com.example.data.model.AlertItem
 import com.example.data.model.AlertSettings
@@ -13,6 +15,7 @@ import com.example.data.model.DtuConnectionConfig
 import com.example.data.model.EnergyChartPoint
 import com.example.data.model.HistoryRange
 import com.example.data.model.StatsRange
+import com.example.data.model.SyncProtocol
 import com.example.data.model.TelemetrySnapshot
 import com.example.data.model.ThemeMode
 import com.example.data.model.TimeRange
@@ -56,6 +59,8 @@ data class MainUiState(
     val isScanningLan: Boolean = false,
     val lanScanProgress: Float = 0f,
     val discoveredDevices: List<DiscoveredDevice> = emptyList(),
+    val bleStatus: BleConnectionStatus = BleConnectionStatus(),
+    val bleDevices: List<BleScannedDevice> = emptyList(),
     val toastMessage: String? = null
 )
 
@@ -102,11 +107,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         combine(repo.alerts, repo.unreadAlertCount, syncStatus, filters) {
                 alerts, unread, sync, flt ->
             Tuple4(alerts, unread, sync, flt)
+        },
+        combine(repo.bleStatus, repo.bleScannedDevices) { bleStatus, bleDevices ->
+            bleStatus to bleDevices
         }
-    ) { configTuple, dataTuple, metaTuple ->
+    ) { configTuple, dataTuple, metaTuple, blePair ->
         val (cfg, mode, theme, demo, region) = configTuple
         val (aSettings, charge, latestReal, records) = dataTuple
         val (alerts, unread, sync, flt) = metaTuple
+        val (bleStatus, bleDevices) = blePair
 
         val activeTelemetry = when {
             latestReal != null && !demo -> latestReal
@@ -165,6 +174,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             isScanningLan = sync.isScanningLan,
             lanScanProgress = sync.lanScanProgress,
             discoveredDevices = sync.discoveredDevices,
+            bleStatus = bleStatus,
+            bleDevices = bleDevices,
             toastMessage = sync.toastMessage
         )
     }.stateIn(
@@ -174,6 +185,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     )
 
     init {
+        repo.refreshBleState()
         startAutoPollingObserver()
     }
 
@@ -334,6 +346,62 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
     }
+
+    fun bleRequiredPermissions(): Array<String> = repo.bleRequiredPermissions()
+
+    fun hasBlePermissions(): Boolean = repo.hasBlePermissions()
+
+    fun refreshBleState() = repo.refreshBleState()
+
+    fun startBleScan() {
+        val err = repo.startBleScan()
+        if (err != null) {
+            syncStatus.value = syncStatus.value.copy(toastMessage = err)
+        }
+    }
+
+    fun stopBleScan() = repo.stopBleScan()
+
+    fun connectBleDevice(address: String, name: String) {
+        viewModelScope.launch {
+            syncStatus.value = syncStatus.value.copy(isSyncing = true, errorFlag = false)
+            val connected = repo.connectBle(address, name)
+            val updatedConfig = uiState.value.dtuConfig.copy(
+                protocol = SyncProtocol.BLUETOOTH_BLE,
+                bleMacAddress = address,
+                bleDeviceName = name
+            )
+            repo.saveDtuConfig(updatedConfig)
+            if (connected) {
+                syncNow(updatedConfig, silent = false)
+            } else {
+                syncStatus.value = syncStatus.value.copy(
+                    isSyncing = false,
+                    errorFlag = true,
+                    lastSyncMessage = "No se pudo conectar por Bluetooth a ${name.ifBlank { address }}",
+                    toastMessage = "No se pudo establecer enlace BLE con ${name.ifBlank { address }}"
+                )
+            }
+        }
+    }
+
+    fun disconnectBle() {
+        repo.disconnectBle()
+        syncStatus.value = syncStatus.value.copy(toastMessage = "Desconectado de Bluetooth BLE")
+    }
+
+    fun selectBleCharacteristic(uuid: String, asWrite: Boolean) {
+        repo.selectBleCharacteristic(uuid, asWrite)
+        syncStatus.value = syncStatus.value.copy(
+            toastMessage = if (asWrite) {
+                "Canal TX asignado: ${uuid.take(8).uppercase()}"
+            } else {
+                "Canal RX/Notify asignado: ${uuid.take(8).uppercase()}"
+            }
+        )
+    }
+
+    fun clearBleLog() = repo.clearBleLog()
 
     fun showToast(message: String) {
         syncStatus.value = syncStatus.value.copy(toastMessage = message)

@@ -85,7 +85,7 @@ fun BatteryScreen(
         modifier = modifier
             .fillMaxSize()
             .statusBarsPadding(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 112.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 128.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
@@ -123,22 +123,30 @@ fun BatteryScreen(
         }
 
         item {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 4.dp),
-                contentAlignment = Alignment.Center
+            GlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                borderColor = EmeraldGlow.copy(alpha = 0.55f),
+                tintColor = EmeraldGlow,
+                cornerRadius = 30.dp,
+                contentPadding = 12.dp
             ) {
-                BatteryCircularGauge(
-                    percent = t?.batterySocPercent ?: 0,
-                    statusLabel = when {
-                        t == null -> "Sin conexión"
-                        t.isCharging -> "Cargando"
-                        else -> "Descargando"
-                    },
-                    isOnline = isOnline,
-                    isCharging = t?.isCharging == true
-                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    BatteryCircularGauge(
+                        percent = t?.batterySocPercent ?: 0,
+                        statusLabel = when {
+                            t == null -> "Sin conexión"
+                            t.isCharging -> "Cargando"
+                            else -> "Descargando"
+                        },
+                        isOnline = isOnline,
+                        isCharging = t?.isCharging == true
+                    )
+                }
             }
         }
 
@@ -184,7 +192,12 @@ fun BatteryScreen(
         }
 
         item {
-            GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
+            GlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                cornerRadius = 24.dp,
+                tintColor = EmeraldGlow,
+                borderColor = EmeraldGlow.copy(alpha = 0.35f)
+            ) {
                 Text(
                     text = "Estado de la batería",
                     style = MaterialTheme.typography.titleMedium,
@@ -209,7 +222,7 @@ fun BatteryScreen(
                                 .fillMaxHeight()
                                 .clip(CircleShape)
                                 .background(
-                                    Brush.horizontalGradient(listOf(EmeraldGlow, Color(0xFF4ADE80)))
+                                    Brush.horizontalGradient(listOf(EmeraldGlow, Color(0xFF8CFFBE)))
                                 )
                         )
                     }
@@ -226,8 +239,9 @@ fun BatteryScreen(
         item {
             GlassCard(
                 modifier = Modifier.fillMaxWidth().testTag("battery_open_devices"),
-                borderColor = EmeraldGlow.copy(alpha = 0.45f),
-                cornerRadius = 20.dp,
+                borderColor = EmeraldGlow.copy(alpha = 0.55f),
+                tintColor = EmeraldGlow,
+                cornerRadius = 24.dp,
                 onClick = onOpenDevices
             ) {
                 Row(
@@ -283,7 +297,8 @@ private fun BatteryDetailCard(
 ) {
     GlassCard(
         modifier = Modifier.fillMaxWidth(),
-        cornerRadius = 20.dp
+        cornerRadius = 22.dp,
+        tintColor = accentValue ?: iconTint
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -331,8 +346,9 @@ private fun BatteryCompactStatCard(
 ) {
     GlassCard(
         modifier = modifier,
-        cornerRadius = 20.dp,
-        borderColor = iconTint.copy(alpha = 0.35f)
+        cornerRadius = 22.dp,
+        tintColor = iconTint,
+        borderColor = iconTint.copy(alpha = 0.55f)
     ) {
         Box(
             modifier = Modifier

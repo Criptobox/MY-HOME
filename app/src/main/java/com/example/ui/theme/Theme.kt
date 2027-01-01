@@ -66,19 +66,19 @@ data class MyHomeExtendedColors(
 val LocalMyHomeColors = staticCompositionLocalOf {
     MyHomeExtendedColors(
         isDark = true,
-        cardBorder = DarkCardBorder,
-        glassCard = Color(0xCC0D1B17),
-        auroraTop = Color(0x6600C853),
-        auroraBottom = Color(0x4400B85A),
-        navBarBg = Color(0xF0050E0B),
-        navBarBorder = Color(0x4400E676)
+        cardBorder = Color(0x45FFFFFF),
+        glassCard = Color(0x5E122B24),
+        auroraTop = Color(0x7800E676),
+        auroraBottom = Color(0x5500C878),
+        navBarBg = Color(0x7A091B16),
+        navBarBorder = Color(0x55FFFFFF)
     )
 }
 
 private val MyHomeShapes = Shapes(
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(18.dp),
-    large = RoundedCornerShape(24.dp)
+    small = RoundedCornerShape(14.dp),
+    medium = RoundedCornerShape(20.dp),
+    large = RoundedCornerShape(28.dp)
 )
 
 @Composable
@@ -96,22 +96,22 @@ fun MyHomeTheme(
     val extendedColors = if (useDark) {
         MyHomeExtendedColors(
             isDark = true,
-            cardBorder = Color(0xFF1F3D33),
-            glassCard = Color(0xD90D1916),
-            auroraTop = Color(0x4800C853),
-            auroraBottom = Color(0x3800E676),
-            navBarBg = Color(0xF206110D),
-            navBarBorder = Color(0x3800E676)
+            cardBorder = Color(0x3DFFFFFF),
+            glassCard = Color(0x5C122A23),
+            auroraTop = Color(0x7A00E676),
+            auroraBottom = Color(0x5200C878),
+            navBarBg = Color(0x88081813),
+            navBarBorder = Color(0x4DFFFFFF)
         )
     } else {
         MyHomeExtendedColors(
             isDark = false,
-            cardBorder = Color(0xFFCADFD3),
-            glassCard = Color(0xF5FFFFFF),
-            auroraTop = Color(0x2800B85A),
-            auroraBottom = Color(0x1C00A852),
-            navBarBg = Color(0xFAFFFFFF),
-            navBarBorder = Color(0x33009B4D)
+            cardBorder = Color(0x99FFFFFF),
+            glassCard = Color(0xB8FFFFFF),
+            auroraTop = Color(0x4400C853),
+            auroraBottom = Color(0x300284C7),
+            navBarBg = Color(0xCCFFFFFF),
+            navBarBorder = Color(0xAAFFFFFF)
         )
     }
 
