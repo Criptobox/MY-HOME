@@ -23,9 +23,12 @@ import com.example.data.model.SyncResult
 import com.example.data.model.TelemetrySnapshot
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.ByteArrayOutputStream
@@ -39,7 +42,8 @@ data class BleScannedDevice(
     val name: String,
     val address: String,
     val rssi: Int,
-    val isLikelyInverter: Boolean
+    val isLikelyInverter: Boolean,
+    val isEspressif: Boolean = false
 )
 
 data class BleCharacteristicInfo(
@@ -71,8 +75,9 @@ data class BleConnectionStatus(
 
 /**
  * Offline Bluetooth Low Energy (BLE) GATT client for Hybrid Inverter DTU modules (DTU WBS1-V001).
- * Connects directly without Wi-Fi or internet, auto-discovers serial/vendor GATT characteristics,
- * sends Modbus RTU frames over BLE, parses telemetry responses, and records raw HEX/ASCII diagnostics.
+ * Properly serializes every GATT operation (MTU -> Services -> CCCD -> Write/Read) so Android 13+
+ * never rejects frames with ERROR_GATT_WRITE_REQUEST_BUSY (201), prioritizes Espressif/0000FF00
+ * channels, supports manual characteristic reads, raw HEX sends, and one-tap multi-probes.
  */
 class BleDtuClient(private val context: Context) {
 
@@ -93,24 +98,36 @@ class BleDtuClient(private val context: Context) {
     private var scanCallback: ScanCallback? = null
 
     private val logLock = Any()
+    private val gattMutex = Mutex()
     private val rxBuffer = ByteArrayOutputStream()
-    private val pendingReadQueue = ArrayDeque<BluetoothGattCharacteristic>()
-    private var pendingReadDeferred: CompletableDeferred<ByteArray>? = null
+
     private var pendingConnectDeferred: CompletableDeferred<Boolean>? = null
+    private var pendingCccdDeferred: CompletableDeferred<Boolean>? = null
+    private var pendingWriteDeferred: CompletableDeferred<Int>? = null
+    private var pendingCharReadDeferred: CompletableDeferred<ByteArray?>? = null
+    private var pendingRxDeferred: CompletableDeferred<ByteArray>? = null
+
     private val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.US)
 
     private val preferredServicePrefixes = listOf(
+        "0000ff00", // Espressif ESP32-C3 DTU WBS1-V001 serial/config service
         "6e400001", // Nordic UART Service (NUS)
         "0000ffe0", // Transparent Serial UART
         "0000fff0", // Custom vendor UART (PowMr/SRNE/HY)
-        "0000ae00", // Common ESP/BK BLE module
-        "0000abf0"  // Espressif custom serial
+        "0000abf0", // Espressif custom serial
+        "0000ae00"  // Generic transparent UART
+    )
+
+    private val espressifOuiPrefixes = listOf(
+        "9C:13:9E", "A0:A3:B3", "34:85:18", "48:27:E2", "DC:54:75",
+        "F4:12:FA", "EC:DA:3B", "64:E8:33", "7C:DF:A1", "84:FC:E6",
+        "10:06:1C", "B0:81:84", "24:6F:28", "30:AE:A4", "E0:5A:1B"
     )
 
     private val cccdUuid: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
 
     private val inverterNameHints = listOf(
-        "wbs", "dtu", "hy", "inv", "srne", "pow", "solar", "wf-", "esp", "ble", "bt", "energy", "smart"
+        "wbs", "dtu", "hy", "inv", "srne", "pow", "solar", "wf-", "esp", "energy"
     )
     private val macLikeNameRegex = Regex("^[0-9a-f]{12}$", RegexOption.IGNORE_CASE)
 
@@ -160,18 +177,26 @@ class BleDtuClient(private val context: Context) {
                     ?: result.scanRecord?.deviceName
                     ?: "Dispositivo BLE"
                 val trimmed = rawName.trim()
-                val isLikely = inverterNameHints.any { trimmed.lowercase().contains(it) } ||
+                val upperAddr = addr.uppercase()
+                val isEsp = espressifOuiPrefixes.any { upperAddr.startsWith(it) }
+                val isLikely = isEsp ||
+                    inverterNameHints.any { trimmed.lowercase().contains(it) } ||
                     macLikeNameRegex.matches(trimmed)
 
                 foundMap[addr] = BleScannedDevice(
                     name = rawName,
                     address = addr,
                     rssi = result.rssi,
-                    isLikelyInverter = isLikely
+                    isLikelyInverter = isLikely,
+                    isEspressif = isEsp
                 )
 
                 _scannedDevices.value = foundMap.values
-                    .sortedWith(compareByDescending<BleScannedDevice> { it.isLikelyInverter }.thenByDescending { it.rssi })
+                    .sortedWith(
+                        compareByDescending<BleScannedDevice> { it.isEspressif }
+                            .thenByDescending { it.isLikelyInverter }
+                            .thenByDescending { it.rssi }
+                    )
             }
 
             override fun onScanFailed(errorCode: Int) {
@@ -229,8 +254,10 @@ class BleDtuClient(private val context: Context) {
         val device = runCatching { adp.getRemoteDevice(address.trim().uppercase()) }.getOrNull()
             ?: return@withContext false
 
-        val deferred = CompletableDeferred<Boolean>()
-        pendingConnectDeferred = deferred
+        val connectDeferred = CompletableDeferred<Boolean>()
+        val cccdDeferred = CompletableDeferred<Boolean>()
+        pendingConnectDeferred = connectDeferred
+        pendingCccdDeferred = cccdDeferred
 
         _status.value = _status.value.copy(
             isConnected = false,
@@ -246,16 +273,25 @@ class BleDtuClient(private val context: Context) {
             device.connectGatt(context, false, gattCallback)
         }
 
-        val ok = withTimeoutOrNull(12_000L) { deferred.await() } ?: false
+        val ok = withTimeoutOrNull(12_000L) { connectDeferred.await() } ?: false
         pendingConnectDeferred = null
         if (!ok) {
+            pendingCccdDeferred = null
             _status.value = _status.value.copy(
                 isConnected = false,
                 statusText = "No se pudo establecer enlace GATT con $address"
             )
             appendLog("Tiempo agotado conectando a $address")
+            return@withContext false
         }
-        ok
+
+        // Wait until CCCD descriptor write completes so Android 13+ never returns ERROR_GATT_WRITE_REQUEST_BUSY (201)
+        if (notifyChar != null) {
+            withTimeoutOrNull(2500L) { cccdDeferred.await() }
+        }
+        pendingCccdDeferred = null
+        delay(200L)
+        true
     }
 
     @SuppressLint("MissingPermission")
@@ -275,11 +311,16 @@ class BleDtuClient(private val context: Context) {
     private fun disconnectInternal() {
         writeChar = null
         notifyChar = null
-        synchronized(logLock) {
-            pendingReadQueue.clear()
-        }
-        pendingReadDeferred?.cancel()
-        pendingReadDeferred = null
+        pendingConnectDeferred?.cancel()
+        pendingConnectDeferred = null
+        pendingCccdDeferred?.cancel()
+        pendingCccdDeferred = null
+        pendingWriteDeferred?.cancel()
+        pendingWriteDeferred = null
+        pendingCharReadDeferred?.cancel()
+        pendingCharReadDeferred = null
+        pendingRxDeferred?.cancel()
+        pendingRxDeferred = null
         activeGatt?.let { gatt ->
             runCatching {
                 if (hasPermissions()) {
@@ -310,6 +351,32 @@ class BleDtuClient(private val context: Context) {
     }
 
     @SuppressLint("MissingPermission")
+    suspend fun readCharacteristicByUuid(uuid: String): SyncResult = withContext(Dispatchers.IO) {
+        gattMutex.withLock {
+            val gatt = activeGatt ?: return@withLock SyncResult(false, message = "Sin enlace Bluetooth activo.")
+            val target = gatt.services.flatMap { it.characteristics }
+                .firstOrNull { it.uuid.toString().equals(uuid, ignoreCase = true) }
+                ?: return@withLock SyncResult(false, message = "Característica no encontrada.")
+
+            if ((target.properties and BluetoothGattCharacteristic.PROPERTY_READ) == 0) {
+                return@withLock SyncResult(false, message = "Esa característica no admite lectura directa.")
+            }
+
+            val bytes = readCharacteristicSuspend(gatt, target)
+            val shortId = uuid.take(8).uppercase()
+            if (bytes == null) {
+                SyncResult(false, message = "Error leyendo característica $shortId.")
+            } else if (bytes.isEmpty()) {
+                appendLog("RD $shortId ← (vacío / 0 B)")
+                SyncResult(true, message = "$shortId devolvió 0 bytes.")
+            } else {
+                appendLog("RD $shortId ← ${bytes.toHexString()} | ${bytes.toPrintableAscii()}")
+                SyncResult(true, message = "RD $shortId: ${bytes.take(12).toByteArray().toHexString()}")
+            }
+        }
+    }
+
+    @SuppressLint("MissingPermission")
     suspend fun readTelemetry(config: DtuConnectionConfig): SyncResult = withContext(Dispatchers.IO) {
         stopScan()
         if (config.bleMacAddress.isBlank()) {
@@ -327,15 +394,6 @@ class BleDtuClient(private val context: Context) {
             }
         }
 
-        val tx = writeChar
-        val gatt = activeGatt
-        if (tx == null || gatt == null) {
-            return@withContext SyncResult(
-                false,
-                message = "Conectado por BLE, pero no se detectó característica de escritura. Revisa el Diagnóstico GATT."
-            )
-        }
-
         val startAddr = if (config.registerPreset == RegisterPreset.CUSTOM) {
             config.customStartAddress
         } else {
@@ -343,128 +401,112 @@ class BleDtuClient(private val context: Context) {
         }
         val count = if (config.registerPreset == RegisterPreset.CUSTOM) 16 else config.registerPreset.registerCount
 
-        val frame = buildReadHoldingRtuFrame(config.slaveId, startAddr, count)
-        val startTime = System.currentTimeMillis()
-        synchronized(logLock) { rxBuffer.reset() }
-        val deferred = CompletableDeferred<ByteArray>()
-        pendingReadDeferred = deferred
-
-        val wrote = writeBytes(gatt, tx, frame)
-        if (!wrote) {
-            pendingReadDeferred = null
-            return@withContext SyncResult(false, message = "Error enviando trama Modbus RTU por Bluetooth.")
-        }
-        appendLog("TX (0x${startAddr.toString(16).uppercase()}) → ${frame.toHexString()}")
-
-        val response = withTimeoutOrNull(4500L) { deferred.await() }
-        pendingReadDeferred = null
-        val latency = System.currentTimeMillis() - startTime
-
-        if (response == null || response.isEmpty()) {
-            return@withContext SyncResult(
-                false,
-                latencyMs = latency,
-                message = "Conectado por BLE sin respuesta Modbus RTU. Revisa el log GATT (algunos firmwares WBS1-V001 usan trama propietaria)."
-            )
-        }
-
-        val registers = parseRtuHoldingResponse(response)
-        if (registers.isEmpty()) {
-            return@withContext SyncResult(
-                false,
-                latencyMs = latency,
-                message = "Se recibieron ${response.size} bytes por BLE (ver Log HEX). Formato no es Modbus RTU estándar."
-            )
-        }
-
-        val snapshot = mapRegisters(registers, config.registerPreset)
-        SyncResult(
-            success = true,
-            snapshot = snapshot,
-            latencyMs = latency,
-            message = "Sincronizado por Bluetooth sin internet (${latency} ms)"
+        executeModbusRead(
+            config = config,
+            functionCode = 0x03,
+            startAddr = startAddr,
+            count = count,
+            timeoutMs = 3800L,
+            tag = "TX (0x${startAddr.toString(16).uppercase()})"
         )
     }
 
     @SuppressLint("MissingPermission")
-    suspend fun probeReadHolding(config: DtuConnectionConfig, startAddr: Int, count: Int = 16): SyncResult =
-        withContext(Dispatchers.IO) {
-            stopScan()
-            val tx = writeChar ?: return@withContext SyncResult(false, message = "Conecta primero y elige un canal TX.")
-            val gatt = activeGatt ?: return@withContext SyncResult(false, message = "Sin enlace Bluetooth activo.")
+    suspend fun probeReadHolding(
+        config: DtuConnectionConfig,
+        startAddr: Int,
+        count: Int = 16,
+        functionCode: Int = 0x03
+    ): SyncResult = withContext(Dispatchers.IO) {
+        stopScan()
+        executeModbusRead(
+            config = config,
+            functionCode = functionCode,
+            startAddr = startAddr,
+            count = count,
+            timeoutMs = 2800L,
+            tag = "PROBE FC${"%02X".format(functionCode)} 0x${startAddr.toString(16).uppercase()}"
+        )
+    }
 
-            val frame = buildReadHoldingRtuFrame(config.slaveId, startAddr, count)
-            val startTime = System.currentTimeMillis()
-            synchronized(logLock) { rxBuffer.reset() }
-            val deferred = CompletableDeferred<ByteArray>()
-            pendingReadDeferred = deferred
+    @SuppressLint("MissingPermission")
+    suspend fun autoProbeAll(config: DtuConnectionConfig): SyncResult = withContext(Dispatchers.IO) {
+        stopScan()
+        val gatt = activeGatt ?: return@withContext SyncResult(false, message = "Conecta primero a un equipo BLE.")
+        val tx = writeChar ?: return@withContext SyncResult(false, message = "No hay canal TX seleccionado.")
 
-            val wrote = writeBytes(gatt, tx, frame)
-            if (!wrote) {
-                pendingReadDeferred = null
-                return@withContext SyncResult(false, message = "No se pudo escribir trama 0x${startAddr.toString(16).uppercase()}.")
+        appendLog("--- Auto-sondeo iniciado (${tx.uuid.toString().take(8).uppercase()}) ---")
+
+        // 1. If TX/RX supports direct READ, read it once cleanly before writing
+        if ((tx.properties and BluetoothGattCharacteristic.PROPERTY_READ) != 0) {
+            val initial = gattMutex.withLock { readCharacteristicSuspend(gatt, tx) }
+            if (initial != null && initial.isNotEmpty()) {
+                appendLog("RD ${tx.uuid.toString().take(8).uppercase()} ← ${initial.toHexString()} | ${initial.toPrintableAscii()}")
+            } else {
+                appendLog("RD ${tx.uuid.toString().take(8).uppercase()} ← (0 B)")
             }
-            appendLog("PROBE 0x${startAddr.toString(16).uppercase()} → ${frame.toHexString()}")
+            delay(150L)
+        }
 
-            val response = withTimeoutOrNull(3500L) { deferred.await() }
-            pendingReadDeferred = null
-            val latency = System.currentTimeMillis() - startTime
+        // 2. Try common Modbus RTU reads
+        val modbusProbes = listOf(
+            Triple(0x03, 0x0100, "Modbus 0x03 @ 0x0100"),
+            Triple(0x03, 0x0000, "Modbus 0x03 @ 0x0000"),
+            Triple(0x04, 0x0000, "Modbus 0x04 @ 0x0000")
+        )
+        var totalRxBytes = 0
+        for ((fc, addr, label) in modbusProbes) {
+            val res = executeModbusRead(config, fc, addr, 16, timeoutMs = 1800L, tag = "AUTO $label")
+            if (res.success && res.snapshot != null) {
+                return@withContext res
+            }
+            if (res.message.contains("Recibidos") || res.message.contains("recibieron")) {
+                totalRxBytes++
+            }
+            delay(150L)
+        }
 
-            if (response == null || response.isEmpty()) {
+        // 3. Try ASCII AT and Voltronic QPIGS
+        val asciiProbes = listOf(
+            "AT\r\n" to "AT\\r\\n",
+            "QPIGS\r" to "QPIGS"
+        )
+        for ((cmd, label) in asciiProbes) {
+            val bytes = cmd.toByteArray(Charsets.US_ASCII)
+            val rx = sendAndWaitRx(bytes, timeoutMs = 1800L, tag = "AUTO $label")
+            if (rx.isNotEmpty()) {
+                totalRxBytes += rx.size
                 return@withContext SyncResult(
                     false,
-                    latencyMs = latency,
-                    message = "Sin respuesta en 0x${startAddr.toString(16).uppercase()} (${latency} ms)."
+                    message = "Respuesta recibida en $label (${rx.size} B): ${rx.take(12).toByteArray().toHexString()}"
                 )
             }
-            val regs = parseRtuHoldingResponse(response)
-            if (regs.isNotEmpty()) {
-                SyncResult(
-                    success = true,
-                    snapshot = mapRegisters(regs, config.registerPreset),
-                    latencyMs = latency,
-                    message = "Respuesta Modbus válida en 0x${startAddr.toString(16).uppercase()} (${latency} ms)"
-                )
-            } else {
-                SyncResult(
-                    false,
-                    latencyMs = latency,
-                    message = "Recibidos ${response.size} bytes en 0x${startAddr.toString(16).uppercase()} (ver Log HEX)."
-                )
-            }
+            delay(150L)
         }
+
+        appendLog("--- Auto-sondeo terminado ---")
+        if (totalRxBytes > 0) {
+            SyncResult(false, message = "Hubo bytes RX (ver Log HEX). Copia el log para ajustar el protocolo.")
+        } else {
+            SyncResult(false, message = "0 bytes RX tras 5 pruebas. Este BLE probablemente usa protocolo propietario (HY Power).")
+        }
+    }
 
     @SuppressLint("MissingPermission")
     suspend fun sendRawHex(hexInput: String): SyncResult = withContext(Dispatchers.IO) {
         stopScan()
-        val tx = writeChar ?: return@withContext SyncResult(false, message = "Conecta primero a un equipo BLE con canal TX.")
-        val gatt = activeGatt ?: return@withContext SyncResult(false, message = "GATT desconectado.")
-
         val bytes = parseHexString(hexInput)
         if (bytes == null || bytes.isEmpty()) {
-            return@withContext SyncResult(false, message = "Formato HEX inválido. Ej: 01 03 01 00 00 10 45 F6")
+            return@withContext SyncResult(false, message = "Formato HEX inválido. Ej: 01 03 01 00 00 10 45 FA")
         }
+        val start = System.currentTimeMillis()
+        val rx = sendAndWaitRx(bytes, timeoutMs = 3000L, tag = "TX RAW")
+        val latency = System.currentTimeMillis() - start
 
-        val startTime = System.currentTimeMillis()
-        synchronized(logLock) { rxBuffer.reset() }
-        val deferred = CompletableDeferred<ByteArray>()
-        pendingReadDeferred = deferred
-
-        val wrote = writeBytes(gatt, tx, bytes)
-        if (!wrote) {
-            pendingReadDeferred = null
-            return@withContext SyncResult(false, message = "Error enviando bytes por BLE.")
-        }
-        appendLog("TX RAW → ${bytes.toHexString()}  |  ${bytes.toPrintableAscii()}")
-
-        val response = withTimeoutOrNull(3500L) { deferred.await() }
-        pendingReadDeferred = null
-        val latency = System.currentTimeMillis() - startTime
-
-        if (response == null || response.isEmpty()) {
+        if (rx.isEmpty()) {
             SyncResult(false, latencyMs = latency, message = "Enviados ${bytes.size} B sin respuesta RX (${latency} ms).")
         } else {
-            SyncResult(true, latencyMs = latency, message = "RX ${response.size} B: ${response.take(12).toByteArray().toHexString()}")
+            SyncResult(true, latencyMs = latency, message = "RX ${rx.size} B: ${rx.take(12).toByteArray().toHexString()}")
         }
     }
 
@@ -491,16 +533,157 @@ class BleDtuClient(private val context: Context) {
             val frame = base + byteArrayOf((crc and 0xFF).toByte(), ((crc shr 8) and 0xFF).toByte())
 
             val start = System.currentTimeMillis()
-            val wrote = writeBytes(gatt, tx, frame)
-            appendLog("TX (0x06) → ${frame.toHexString()}")
+            val status = gattMutex.withLock { writeCharacteristicSuspend(gatt, tx, frame) }
+            appendLog("TX (0x06) → ${frame.toHexString()} [st=$status]")
             val latency = System.currentTimeMillis() - start
 
-            if (wrote) {
+            if (status == BluetoothGatt.GATT_SUCCESS) {
                 SyncResult(true, latencyMs = latency, message = "Trama Modbus 0x06 enviada por BLE (${latency} ms)")
             } else {
-                SyncResult(false, latencyMs = latency, message = "Error escribiendo comando por Bluetooth.")
+                SyncResult(false, latencyMs = latency, message = "Error escribiendo comando BLE (código $status).")
             }
         }
+
+    private suspend fun executeModbusRead(
+        config: DtuConnectionConfig,
+        functionCode: Int,
+        startAddr: Int,
+        count: Int,
+        timeoutMs: Long,
+        tag: String
+    ): SyncResult {
+        val frame = buildReadRtuFrame(config.slaveId, functionCode, startAddr, count)
+        val startTime = System.currentTimeMillis()
+        val rx = sendAndWaitRx(frame, timeoutMs = timeoutMs, tag = tag)
+        val latency = System.currentTimeMillis() - startTime
+
+        if (rx.isEmpty()) {
+            return SyncResult(
+                false,
+                latencyMs = latency,
+                message = "Sin respuesta RX por BLE (${latency} ms). Pulsa Auto-probar o revisa el log GATT."
+            )
+        }
+
+        val registers = parseRtuHoldingResponse(rx, functionCode)
+        if (registers.isEmpty()) {
+            return SyncResult(
+                false,
+                latencyMs = latency,
+                message = "Recibidos ${rx.size} bytes por BLE (ver Log HEX). Formato no es Modbus RTU estándar."
+            )
+        }
+
+        return SyncResult(
+            success = true,
+            snapshot = mapRegisters(registers, config.registerPreset),
+            latencyMs = latency,
+            message = "Sincronizado por Bluetooth sin internet (${latency} ms)"
+        )
+    }
+
+    @SuppressLint("MissingPermission")
+    private suspend fun sendAndWaitRx(bytes: ByteArray, timeoutMs: Long, tag: String): ByteArray {
+        val gatt = activeGatt ?: run {
+            appendLog("$tag ERR: GATT desconectado")
+            return ByteArray(0)
+        }
+        val tx = writeChar ?: run {
+            appendLog("$tag ERR: sin canal TX")
+            return ByteArray(0)
+        }
+
+        return gattMutex.withLock {
+            synchronized(logLock) { rxBuffer.reset() }
+            val rxDeferred = CompletableDeferred<ByteArray>()
+            pendingRxDeferred = rxDeferred
+
+            var writeStatus = writeCharacteristicSuspend(gatt, tx, bytes)
+            // Retry once if Android BLE stack briefly reported BUSY (201)
+            if (writeStatus == 201) {
+                appendLog("$tag ocupado (201), reintentando...")
+                delay(220L)
+                writeStatus = writeCharacteristicSuspend(gatt, tx, bytes)
+            }
+
+            if (writeStatus != BluetoothGatt.GATT_SUCCESS) {
+                pendingRxDeferred = null
+                appendLog("$tag ERR writeCharacteristic status=$writeStatus")
+                return@withLock ByteArray(0)
+            }
+
+            appendLog("$tag → ${bytes.toHexString()}")
+
+            val waited = withTimeoutOrNull(timeoutMs) { rxDeferred.await() }
+            pendingRxDeferred = null
+            if (waited != null && waited.isNotEmpty()) {
+                waited
+            } else {
+                // Return any short packets (<16 bytes, e.g. "OK\r\n" or proprietary ACK) accumulated before timeout
+                synchronized(logLock) { rxBuffer.toByteArray() }
+            }
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private suspend fun writeCharacteristicSuspend(
+        gatt: BluetoothGatt,
+        characteristic: BluetoothGattCharacteristic,
+        data: ByteArray
+    ): Int {
+        val props = characteristic.properties
+        val useWriteWithResp = (props and BluetoothGattCharacteristic.PROPERTY_WRITE) != 0
+        val writeType = if (useWriteWithResp) {
+            BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+        } else {
+            BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+        }
+
+        val deferred = CompletableDeferred<Int>()
+        pendingWriteDeferred = deferred
+
+        val initiatedStatus = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                gatt.writeCharacteristic(characteristic, data, writeType)
+            } else {
+                @Suppress("DEPRECATION")
+                characteristic.writeType = writeType
+                @Suppress("DEPRECATION")
+                characteristic.value = data
+                @Suppress("DEPRECATION")
+                if (gatt.writeCharacteristic(characteristic)) BluetoothGatt.GATT_SUCCESS else -1
+            }
+        }.getOrDefault(-2)
+
+        if (initiatedStatus != BluetoothGatt.GATT_SUCCESS) {
+            pendingWriteDeferred = null
+            return initiatedStatus
+        }
+
+        val callbackStatus = withTimeoutOrNull(2000L) { deferred.await() } ?: BluetoothGatt.GATT_SUCCESS
+        pendingWriteDeferred = null
+        return callbackStatus
+    }
+
+    @SuppressLint("MissingPermission")
+    private suspend fun readCharacteristicSuspend(
+        gatt: BluetoothGatt,
+        characteristic: BluetoothGattCharacteristic
+    ): ByteArray? {
+        if (!hasPermissions()) return null
+        val deferred = CompletableDeferred<ByteArray?>()
+        pendingCharReadDeferred = deferred
+
+        val started = runCatching { gatt.readCharacteristic(characteristic) }.getOrDefault(false)
+        if (!started) {
+            pendingCharReadDeferred = null
+            return null
+        }
+
+        val result = withTimeoutOrNull(2500L) { deferred.await() }
+        pendingCharReadDeferred = null
+        return result
+    }
 
     fun clearLog() {
         synchronized(logLock) {
@@ -526,6 +709,9 @@ class BleDtuClient(private val context: Context) {
                     statusText = "Desconectado (código $statusCode)"
                 )
                 pendingConnectDeferred?.complete(false)
+                pendingCccdDeferred?.complete(false)
+                pendingWriteDeferred?.complete(statusCode)
+                pendingCharReadDeferred?.complete(null)
             }
         }
 
@@ -546,13 +732,14 @@ class BleDtuClient(private val context: Context) {
             val allInfos = mutableListOf<BleCharacteristicInfo>()
             var bestWrite: BluetoothGattCharacteristic? = null
             var bestNotify: BluetoothGattCharacteristic? = null
-            var bestScore = -1
+            var bestWriteScore = -1
+            var bestNotifyScore = -1
 
             for (service in gatt.services) {
                 val sUuid = service.uuid.toString().lowercase()
-                // Skip generic GAP/GATT system services when auto-picking serial channel
                 val isSystemService = sUuid.startsWith("00001800") || sUuid.startsWith("00001801")
-                val preferredBonus = if (preferredServicePrefixes.any { sUuid.startsWith(it) }) 100 else 0
+                val prefIndex = preferredServicePrefixes.indexOfFirst { sUuid.startsWith(it) }
+                val preferredBonus = if (prefIndex >= 0) 200 - prefIndex * 10 else 0
 
                 for (ch in service.characteristics) {
                     val props = ch.properties
@@ -574,14 +761,13 @@ class BleDtuClient(private val context: Context) {
 
                     if (!isSystemService) {
                         val score = preferredBonus + (if (canWrite) 10 else 0) + (if (canNotify) 10 else 0)
-                        if (canWrite && score > bestScore) {
+                        if (canWrite && score > bestWriteScore) {
                             bestWrite = ch
-                            bestScore = score
+                            bestWriteScore = score
                         }
-                        if (canNotify && bestNotify == null) {
+                        if (canNotify && score > bestNotifyScore) {
                             bestNotify = ch
-                        } else if (canNotify && preferredBonus > 0) {
-                            bestNotify = ch
+                            bestNotifyScore = score
                         }
                     }
                 }
@@ -589,23 +775,9 @@ class BleDtuClient(private val context: Context) {
 
             writeChar = bestWrite
             notifyChar = bestNotify
-            synchronized(logLock) {
-                pendingReadQueue.clear()
-                for (service in gatt.services) {
-                    val sUuid = service.uuid.toString().lowercase()
-                    if (sUuid.startsWith("00001800") || sUuid.startsWith("00001801")) continue
-                    for (ch in service.characteristics) {
-                        val canRead = (ch.properties and BluetoothGattCharacteristic.PROPERTY_READ) != 0
-                        if (canRead && pendingReadQueue.size < 4) {
-                            pendingReadQueue.addLast(ch)
-                        }
-                    }
-                }
-            }
-            bestNotify?.let { enableNotifications(gatt, it) }
 
             appendLog("Servicios: ${gatt.services.size} • Características: ${allInfos.size}")
-            allInfos.take(12).forEach { c ->
+            allInfos.take(14).forEach { c ->
                 val f = buildString {
                     if (c.canRead) append("R")
                     if (c.canWrite) append("W")
@@ -613,6 +785,7 @@ class BleDtuClient(private val context: Context) {
                 }
                 appendLog("GATT ${c.shortServiceUuid}/${c.shortUuid} [$f]")
             }
+
             _status.value = _status.value.copy(
                 isConnected = true,
                 characteristics = allInfos,
@@ -624,9 +797,11 @@ class BleDtuClient(private val context: Context) {
                     "Conectado (sin canal de escritura estándar)"
                 }
             )
-            // Start reading non-system passive characteristics if no CCCD write was kicked off
-            if (bestNotify == null) {
-                readNextQueuedCharacteristic(gatt)
+
+            if (bestNotify != null) {
+                enableNotifications(gatt, bestNotify)
+            } else {
+                pendingCccdDeferred?.complete(true)
             }
             pendingConnectDeferred?.complete(true)
         }
@@ -637,7 +812,18 @@ class BleDtuClient(private val context: Context) {
             status: Int
         ) {
             appendLog("Notify CCCD status=$status")
-            readNextQueuedCharacteristic(gatt)
+            pendingCccdDeferred?.complete(status == BluetoothGatt.GATT_SUCCESS)
+        }
+
+        override fun onCharacteristicWrite(
+            gatt: BluetoothGatt,
+            characteristic: BluetoothGattCharacteristic,
+            status: Int
+        ) {
+            if (status != BluetoothGatt.GATT_SUCCESS) {
+                appendLog("ACK write err=$status")
+            }
+            pendingWriteDeferred?.complete(status)
         }
 
         // Android 13+ read callback
@@ -647,11 +833,7 @@ class BleDtuClient(private val context: Context) {
             value: ByteArray,
             status: Int
         ) {
-            if (status == BluetoothGatt.GATT_SUCCESS && value.isNotEmpty()) {
-                val id = characteristic.uuid.toString().take(8).uppercase()
-                appendLog("RD $id ← ${value.toHexString()} | ${value.toPrintableAscii()}")
-            }
-            readNextQueuedCharacteristic(gatt)
+            pendingCharReadDeferred?.complete(if (status == BluetoothGatt.GATT_SUCCESS) value else null)
         }
 
         // Android 7–12 read callback
@@ -661,15 +843,9 @@ class BleDtuClient(private val context: Context) {
             characteristic: BluetoothGattCharacteristic,
             status: Int
         ) {
-            if (status == BluetoothGatt.GATT_SUCCESS) {
-                @Suppress("DEPRECATION")
-                val value = characteristic.value
-                if (value != null && value.isNotEmpty()) {
-                    val id = characteristic.uuid.toString().take(8).uppercase()
-                    appendLog("RD $id ← ${value.toHexString()} | ${value.toPrintableAscii()}")
-                }
-            }
-            readNextQueuedCharacteristic(gatt)
+            @Suppress("DEPRECATION")
+            val value = characteristic.value
+            pendingCharReadDeferred?.complete(if (status == BluetoothGatt.GATT_SUCCESS) value else null)
         }
 
         // Android 13+ notification callback
@@ -693,15 +869,6 @@ class BleDtuClient(private val context: Context) {
         }
     }
 
-    @SuppressLint("MissingPermission")
-    private fun readNextQueuedCharacteristic(gatt: BluetoothGatt) {
-        if (!hasPermissions()) return
-        val next = synchronized(logLock) {
-            if (pendingReadQueue.isEmpty()) null else pendingReadQueue.removeFirst()
-        } ?: return
-        runCatching { gatt.readCharacteristic(next) }
-    }
-
     private fun handleIncomingBytes(bytes: ByteArray) {
         if (bytes.isEmpty()) return
         appendLog("RX ← ${bytes.toHexString()}  |  ${bytes.toPrintableAscii()}")
@@ -709,66 +876,53 @@ class BleDtuClient(private val context: Context) {
             rxBuffer.write(bytes)
             rxBuffer.toByteArray()
         }
-        // Wait until full Modbus RTU frame arrives or complete when header + byteCount + CRC matches
-        if (accumulated.size >= 5 && (accumulated[1].toInt() and 0xFF) == 0x03) {
+        val fc = if (accumulated.size >= 2) accumulated[1].toInt() and 0xFF else -1
+        if (accumulated.size >= 5 && (fc == 0x03 || fc == 0x04)) {
             val expectedLen = 3 + (accumulated[2].toInt() and 0xFF) + 2
             if (accumulated.size >= expectedLen) {
-                pendingReadDeferred?.complete(accumulated.copyOfRange(0, expectedLen))
+                pendingRxDeferred?.complete(accumulated.copyOfRange(0, expectedLen))
                 return
             }
         }
-        // Fallback complete if device sends a non-Modbus single packet
         if (accumulated.size >= 16) {
-            pendingReadDeferred?.complete(accumulated)
+            pendingRxDeferred?.complete(accumulated)
         }
     }
 
     @SuppressLint("MissingPermission")
     private fun enableNotifications(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
-        runCatching {
+        val ok = runCatching {
             gatt.setCharacteristicNotification(characteristic, true)
-            val descriptor = characteristic.getDescriptor(cccdUuid) ?: return
+            val descriptor = characteristic.getDescriptor(cccdUuid)
+            if (descriptor == null) {
+                appendLog("Notify sin descriptor CCCD")
+                pendingCccdDeferred?.complete(true)
+                return@runCatching true
+            }
             val value = if ((characteristic.properties and BluetoothGattCharacteristic.PROPERTY_NOTIFY) != 0) {
                 BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
             } else {
                 BluetoothGattDescriptor.ENABLE_INDICATION_VALUE
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                gatt.writeDescriptor(descriptor, value)
+                gatt.writeDescriptor(descriptor, value) == BluetoothGatt.GATT_SUCCESS
             } else {
                 @Suppress("DEPRECATION")
                 descriptor.value = value
                 @Suppress("DEPRECATION")
                 gatt.writeDescriptor(descriptor)
             }
+        }.getOrDefault(false)
+        if (!ok) {
+            appendLog("ERR habilitando Notify CCCD")
+            pendingCccdDeferred?.complete(false)
         }
     }
 
-    @SuppressLint("MissingPermission")
-    private fun writeBytes(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, data: ByteArray): Boolean {
-        return runCatching {
-            val writeType = if ((characteristic.properties and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE) != 0) {
-                BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
-            } else {
-                BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                gatt.writeCharacteristic(characteristic, data, writeType) == BluetoothGatt.GATT_SUCCESS
-            } else {
-                @Suppress("DEPRECATION")
-                characteristic.writeType = writeType
-                @Suppress("DEPRECATION")
-                characteristic.value = data
-                @Suppress("DEPRECATION")
-                gatt.writeCharacteristic(characteristic)
-            }
-        }.getOrDefault(false)
-    }
-
-    private fun buildReadHoldingRtuFrame(slaveId: Int, startAddr: Int, count: Int): ByteArray {
+    private fun buildReadRtuFrame(slaveId: Int, functionCode: Int, startAddr: Int, count: Int): ByteArray {
         val base = byteArrayOf(
             (slaveId and 0xFF).toByte(),
-            0x03,
+            (functionCode and 0xFF).toByte(),
             ((startAddr shr 8) and 0xFF).toByte(),
             (startAddr and 0xFF).toByte(),
             ((count shr 8) and 0xFF).toByte(),
@@ -778,9 +932,10 @@ class BleDtuClient(private val context: Context) {
         return base + byteArrayOf((crc and 0xFF).toByte(), ((crc shr 8) and 0xFF).toByte())
     }
 
-    private fun parseRtuHoldingResponse(bytes: ByteArray): IntArray {
+    private fun parseRtuHoldingResponse(bytes: ByteArray, expectedFc: Int): IntArray {
         if (bytes.size < 5) return IntArray(0)
-        if ((bytes[1].toInt() and 0xFF) != 0x03) return IntArray(0)
+        val fc = bytes[1].toInt() and 0xFF
+        if (fc != expectedFc && fc != 0x03 && fc != 0x04) return IntArray(0)
         val byteCount = bytes[2].toInt() and 0xFF
         if (bytes.size < 3 + byteCount + 2) return IntArray(0)
 

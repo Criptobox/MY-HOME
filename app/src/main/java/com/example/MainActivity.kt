@@ -318,6 +318,8 @@ private fun MyHomeAppRoot(viewModel: MainViewModel) {
                             onClearBleLog = viewModel::clearBleLog,
                             onSendBleRawHex = viewModel::sendBleRawHex,
                             onProbeBleHolding = viewModel::probeBleHolding,
+                            onReadBleCharacteristic = viewModel::readBleCharacteristic,
+                            onAutoProbeBle = viewModel::autoProbeBle,
                             onRefreshBleState = viewModel::refreshBleState,
                             bleRequiredPermissions = viewModel.bleRequiredPermissions(),
                             hasBlePermissions = viewModel::hasBlePermissions,

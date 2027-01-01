@@ -364,7 +364,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun connectBleDevice(address: String, name: String) {
         viewModelScope.launch {
-            syncStatus.value = syncStatus.value.copy(isSyncing = true, errorFlag = false)
+            syncStatus.value = syncStatus.value.copy(
+                isSyncing = true,
+                errorFlag = false,
+                lastSyncMessage = "Conectando a ${name.ifBlank { address }}..."
+            )
             val connected = repo.connectBle(address, name)
             val updatedConfig = uiState.value.dtuConfig.copy(
                 protocol = SyncProtocol.BLUETOOTH_BLE,
@@ -387,7 +391,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun disconnectBle() {
         repo.disconnectBle()
-        syncStatus.value = syncStatus.value.copy(toastMessage = "Desconectado de Bluetooth BLE")
+        syncStatus.value = syncStatus.value.copy(
+            errorFlag = false,
+            lastSyncMessage = null,
+            toastMessage = "Desconectado de Bluetooth BLE"
+        )
     }
 
     fun selectBleCharacteristic(uuid: String, asWrite: Boolean) {
@@ -412,6 +420,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 lastSyncMessage = result.message,
                 toastMessage = result.message
             )
+        }
+    }
+
+    fun readBleCharacteristic(uuid: String) {
+        viewModelScope.launch {
+            syncStatus.value = syncStatus.value.copy(isSyncing = true)
+            val result = repo.readBleCharacteristic(uuid)
+            syncStatus.value = syncStatus.value.copy(
+                isSyncing = false,
+                toastMessage = result.message
+            )
+        }
+    }
+
+    fun autoProbeBle() {
+        viewModelScope.launch {
+            syncStatus.value = syncStatus.value.copy(isSyncing = true, errorFlag = false)
+            val result = repo.autoProbeBle()
+            syncStatus.value = syncStatus.value.copy(
+                isSyncing = false,
+                errorFlag = !result.success,
+                lastSyncMessage = result.message,
+                lastLatencyMs = result.latencyMs,
+                toastMessage = result.message
+            )
+            if (result.success) {
+                repo.setDemoPreview(false)
+            }
         }
     }
 

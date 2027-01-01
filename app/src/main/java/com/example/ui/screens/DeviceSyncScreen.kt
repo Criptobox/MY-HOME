@@ -124,6 +124,8 @@ fun DeviceSyncScreen(
     onClearBleLog: () -> Unit,
     onSendBleRawHex: (String) -> Unit,
     onProbeBleHolding: (Int) -> Unit,
+    onReadBleCharacteristic: (String) -> Unit,
+    onAutoProbeBle: () -> Unit,
     onRefreshBleState: () -> Unit,
     bleRequiredPermissions: Array<String>,
     hasBlePermissions: () -> Boolean,
@@ -147,7 +149,7 @@ fun DeviceSyncScreen(
     var pendingCommand by remember { mutableStateOf<Triple<Int, Int, String>?>(null) }
     var remoteRegText by remember { mutableStateOf("0xE204") }
     var remoteValText by remember { mutableStateOf("2") }
-    var rawHexInput by remember { mutableStateOf("01 03 01 00 00 10 45 F6") }
+    var rawHexInput by remember { mutableStateOf("01 03 01 00 00 10 45 FA") }
     var gattPanelExpanded by remember { mutableStateOf(true) }
 
     DisposableEffect(Unit) {
@@ -651,6 +653,24 @@ fun DeviceSyncScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Spacer(modifier = Modifier.height(6.dp))
+                                Button(
+                                    onClick = onAutoProbeBle,
+                                    enabled = !uiState.isSyncing,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("sync_ble_auto_probe_button"),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = GridBlue,
+                                        contentColor = Color.White
+                                    )
+                                ) {
+                                    Icon(Icons.Filled.Radar, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Auto-probar DTU (Modbus + AT + QPIGS)", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                Spacer(modifier = Modifier.height(8.dp))
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -727,7 +747,8 @@ fun DeviceSyncScreen(
                                             isSelectedTx = ble.selectedWriteUuid.equals(info.uuid, ignoreCase = true),
                                             isSelectedRx = ble.selectedNotifyUuid.equals(info.uuid, ignoreCase = true),
                                             onSelectTx = { onSelectBleCharacteristic(info.uuid, true) },
-                                            onSelectRx = { onSelectBleCharacteristic(info.uuid, false) }
+                                            onSelectRx = { onSelectBleCharacteristic(info.uuid, false) },
+                                            onRead = { onReadBleCharacteristic(info.uuid) }
                                         )
                                     }
                                 }
@@ -1368,15 +1389,15 @@ private fun BleDeviceRow(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false)
                 )
-                if (device.isLikelyInverter) {
+                if (device.isEspressif || device.isLikelyInverter) {
                     Surface(
                         shape = RoundedCornerShape(6.dp),
-                        color = EmeraldGlow.copy(alpha = 0.2f)
+                        color = if (device.isEspressif) EmeraldGlow.copy(alpha = 0.24f) else GridBlue.copy(alpha = 0.2f)
                     ) {
                         Text(
-                            text = "Posible DTU",
+                            text = if (device.isEspressif) "ESP32 / DTU" else "Posible DTU",
                             style = MaterialTheme.typography.labelSmall,
-                            color = EmeraldGlow,
+                            color = if (device.isEspressif) EmeraldGlow else GridBlue,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                         )
@@ -1409,7 +1430,8 @@ private fun BleCharacteristicRow(
     isSelectedTx: Boolean,
     isSelectedRx: Boolean,
     onSelectTx: () -> Unit,
-    onSelectRx: () -> Unit
+    onSelectRx: () -> Unit,
+    onRead: () -> Unit
 ) {
     val flags = buildList {
         if (info.canRead) add("R")
@@ -1445,6 +1467,25 @@ private fun BleCharacteristicRow(
                     fontFamily = FontFamily.Monospace,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+            if (info.canRead) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = Color.Transparent,
+                    border = BorderStroke(1.dp, WarningAmber.copy(alpha = 0.65f)),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clickable(onClick = onRead)
+                ) {
+                    Text(
+                        text = "R",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = WarningAmber,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(6.dp))
             }
             if (info.canWrite) {
                 Surface(
