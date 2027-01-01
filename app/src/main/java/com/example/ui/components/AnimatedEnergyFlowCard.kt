@@ -234,11 +234,11 @@ private fun FlowNodeBadge(
     val bg = if (ext.isDark) {
         if (isCenter) {
             Brush.linearGradient(
-                listOf(accent.copy(alpha = 0.28f), Color(0x99081E17), Color(0x8805130E))
+                listOf(accent.copy(alpha = 0.28f), Color(0xF0111D30), Color(0xF20B1322))
             )
         } else {
             Brush.linearGradient(
-                listOf(accent.copy(alpha = 0.16f), Color(0x80091B16))
+                listOf(accent.copy(alpha = 0.18f), Color(0xEC0F192A))
             )
         }
     } else {

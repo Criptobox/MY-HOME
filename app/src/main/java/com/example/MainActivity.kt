@@ -39,6 +39,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -149,15 +151,28 @@ private fun MyHomeAppRoot(viewModel: MainViewModel) {
 
     LaunchedEffect(uiState.toastMessage) {
         val msg = uiState.toastMessage ?: return@LaunchedEffect
-        snackbarHostState.showSnackbar(msg)
+        snackbarHostState.showSnackbar(
+            message = msg,
+            withDismissAction = true,
+            duration = SnackbarDuration.Short
+        )
         viewModel.clearToast()
     }
 
     fun navigateTop(tab: TopTab) {
-        navController.navigate(tab.route) {
-            popUpTo(Routes.HOME) { saveState = true }
-            launchSingleTop = true
-            restoreState = true
+        if (tab == TopTab.HOME) {
+            val popped = navController.popBackStack(Routes.HOME, inclusive = false)
+            if (!popped) {
+                navController.navigate(Routes.HOME) {
+                    popUpTo(navController.graph.startDestinationId) { inclusive = true }
+                    launchSingleTop = true
+                }
+            }
+        } else {
+            navController.navigate(tab.route) {
+                popUpTo(Routes.HOME) { saveState = false }
+                launchSingleTop = true
+            }
         }
     }
 
@@ -301,6 +316,8 @@ private fun MyHomeAppRoot(viewModel: MainViewModel) {
                             onDisconnectBle = viewModel::disconnectBle,
                             onSelectBleCharacteristic = viewModel::selectBleCharacteristic,
                             onClearBleLog = viewModel::clearBleLog,
+                            onSendBleRawHex = viewModel::sendBleRawHex,
+                            onProbeBleHolding = viewModel::probeBleHolding,
                             onRefreshBleState = viewModel::refreshBleState,
                             bleRequiredPermissions = viewModel.bleRequiredPermissions(),
                             hasBlePermissions = viewModel::hasBlePermissions,
@@ -366,7 +383,16 @@ private fun MyHomeAppRoot(viewModel: MainViewModel) {
                     hostState = snackbarHostState,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .padding(bottom = 112.dp, start = 16.dp, end = 16.dp)
+                        .padding(bottom = 104.dp, start = 16.dp, end = 16.dp),
+                    snackbar = { data ->
+                        Snackbar(
+                            snackbarData = data,
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            dismissActionContentColor = EmeraldGlow,
+                            shape = RoundedCornerShape(16.dp)
+                        )
+                    }
                 )
 
                 MyHomeBottomNavBar(

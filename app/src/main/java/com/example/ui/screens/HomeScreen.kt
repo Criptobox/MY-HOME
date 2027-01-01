@@ -126,7 +126,7 @@ fun HomeScreen(
                     modifier = Modifier
                         .size(48.dp)
                         .clip(CircleShape)
-                        .background(if (ext.isDark) Color(0x52122B24) else Color(0xBFFFFFFF))
+                        .background(if (ext.isDark) Color(0xEC131E30) else Color(0xF5FFFFFF))
                         .border(
                             1.dp,
                             Brush.linearGradient(
@@ -197,7 +197,7 @@ fun HomeScreen(
                     modifier = Modifier
                         .size(48.dp)
                         .clip(CircleShape)
-                        .background(if (ext.isDark) Color(0x52122B24) else Color(0xBFFFFFFF))
+                        .background(if (ext.isDark) Color(0xEC131E30) else Color(0xF5FFFFFF))
                         .border(
                             1.dp,
                             Brush.linearGradient(
@@ -264,7 +264,7 @@ fun HomeScreen(
                             .clip(CircleShape)
                             .clickable(enabled = !uiState.isSyncing, onClick = onSyncNow),
                         shape = CircleShape,
-                        color = if (ext.isDark) Color(0xCC0D231B) else Color(0xF2FFFFFF),
+                        color = if (ext.isDark) Color(0xF0111D30) else Color(0xF5FFFFFF),
                         border = BorderStroke(1.dp, EmeraldGlow.copy(alpha = 0.5f))
                     ) {
                         Box(
@@ -603,7 +603,7 @@ fun HomeScreen(
                                 .fillMaxHeight()
                                 .clip(CircleShape)
                                 .background(
-                                    Brush.horizontalGradient(listOf(Color(0xFF00C853), EmeraldGlow, Color(0xFF8CFFBE)))
+                                    Brush.horizontalGradient(listOf(Color(0xFF0284C7), EmeraldGlow, Color(0xFF67E8F9)))
                                 )
                         )
                     }

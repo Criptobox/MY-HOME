@@ -72,73 +72,59 @@ fun MyHomeBottomNavBar(
 ) {
     val ext = LocalMyHomeColors.current
     val primaryColor = MaterialTheme.colorScheme.primary
-    val dockShape = RoundedCornerShape(30.dp)
+    val dockShape = RoundedCornerShape(28.dp)
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.navigationBars)
-            .padding(horizontal = 16.dp, vertical = 10.dp)
-            .shadow(
-                elevation = if (ext.isDark) 24.dp else 14.dp,
-                shape = dockShape,
-                ambientColor = if (ext.isDark) Color(0x6600E676) else Color(0x28009B4D),
-                spotColor = if (ext.isDark) Color(0x55000000) else Color(0x22000000)
-            )
-            .clip(dockShape)
-            .background(
-                if (ext.isDark) {
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            Color(0xA6132E27),
-                            Color(0xB8061410)
-                        )
-                    )
-                } else {
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            Color(0xE8FFFFFF),
-                            Color(0xCCF2FAF6)
-                        )
-                    )
-                }
-            )
-            .drawBehind {
-                // Crisp specular glass reflection line along top edge of dock
-                drawLine(
-                    brush = Brush.horizontalGradient(
-                        colors = listOf(
-                            Color.Transparent,
-                            Color.White.copy(alpha = if (ext.isDark) 0.45f else 0.95f),
-                            primaryColor.copy(alpha = 0.55f),
-                            Color.White.copy(alpha = if (ext.isDark) 0.40f else 0.90f),
-                            Color.Transparent
-                        )
-                    ),
-                    start = Offset(size.width * 0.1f, 1.dp.toPx()),
-                    end = Offset(size.width * 0.9f, 1.dp.toPx()),
-                    strokeWidth = 1.3.dp.toPx()
-                )
-            }
-            .border(
-                BorderStroke(
-                    1.dp,
-                    Brush.linearGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = if (ext.isDark) 0.50f else 0.95f),
-                            MaterialTheme.colorScheme.primary.copy(alpha = if (ext.isDark) 0.35f else 0.25f),
-                            Color.White.copy(alpha = if (ext.isDark) 0.16f else 0.65f)
-                        ),
-                        start = Offset(0f, 0f),
-                        end = Offset(800f, 200f)
-                    )
-                ),
-                dockShape
-            )
-            .padding(horizontal = 8.dp, vertical = 6.dp)
+            .padding(horizontal = 14.dp, vertical = 8.dp)
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(dockShape)
+                .background(
+                    if (ext.isDark) {
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color(0xFA131E30),
+                                Color(0xFF0B1220)
+                            )
+                        )
+                    } else {
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color(0xFCFFFFFF),
+                                Color(0xFFF3F7FC)
+                            )
+                        )
+                    }
+                )
+                .drawBehind {
+                    drawLine(
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                Color.White.copy(alpha = if (ext.isDark) 0.28f else 0.95f),
+                                primaryColor.copy(alpha = 0.50f),
+                                Color.White.copy(alpha = if (ext.isDark) 0.24f else 0.90f),
+                                Color.Transparent
+                            )
+                        ),
+                        start = Offset(size.width * 0.1f, 1.dp.toPx()),
+                        end = Offset(size.width * 0.9f, 1.dp.toPx()),
+                        strokeWidth = 1.dp.toPx()
+                    )
+                }
+                .border(
+                    BorderStroke(
+                        1.dp,
+                        if (ext.isDark) Color(0xFF283952) else Color(0xFFC9D8EA)
+                    ),
+                    dockShape
+                )
+                .padding(horizontal = 8.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {

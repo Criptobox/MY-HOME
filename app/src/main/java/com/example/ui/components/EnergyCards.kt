@@ -65,34 +65,28 @@ fun GlassCard(
     val shape = RoundedCornerShape(cornerRadius)
 
     val glassFill = if (ext.isDark) {
-        val topTint = tintColor?.copy(alpha = 0.22f) ?: Color(0x6E17342C)
-        val midTint = tintColor?.copy(alpha = 0.11f) ?: Color(0x4D0D201B)
-        val botTint = tintColor?.copy(alpha = 0.06f) ?: Color(0x6606130F)
-        Brush.linearGradient(
-            colors = listOf(topTint, midTint, botTint),
-            start = Offset(0f, 0f),
-            end = Offset(600f, 700f)
+        Brush.verticalGradient(
+            colors = listOf(
+                Color(0xF5141F32),
+                Color(0xF00F1726)
+            )
         )
     } else {
-        val topTint = tintColor?.copy(alpha = 0.18f) ?: Color(0xD8FFFFFF)
-        val botTint = tintColor?.copy(alpha = 0.06f) ?: Color(0xA6EEF8F3)
-        Brush.linearGradient(
-            colors = listOf(topTint, botTint),
-            start = Offset(0f, 0f),
-            end = Offset(500f, 600f)
+        Brush.verticalGradient(
+            colors = listOf(
+                Color(0xFCFFFFFF),
+                Color(0xF7F5F9FE)
+            )
         )
     }
 
     val specularRim = Brush.linearGradient(
         colors = listOf(
-            if (ext.isDark) Color(0x66FFFFFF) else Color(0xEEFFFFFF),
-            (borderColor ?: if (ext.isDark) Color(0x40A7F3D0) else Color(0x70FFFFFF)).copy(
-                alpha = if (borderColor != null) 0.55f else 0.35f
+            if (ext.isDark) Color(0x3DFFFFFF) else Color(0xFFFFFFFF),
+            (borderColor ?: if (ext.isDark) Color(0xFF283A54) else Color(0xFFD0DCEB)).copy(
+                alpha = if (borderColor != null) 0.58f else 0.72f
             ),
-            if (ext.isDark) Color(0x14FFFFFF) else Color(0x55CFE6DA),
-            (borderColor ?: Color(0x28FFFFFF)).copy(
-                alpha = if (borderColor != null) 0.32f else 0.20f
-            )
+            if (ext.isDark) Color(0xFF1D2B40) else Color(0xFFD6E2F0)
         ),
         start = Offset(0f, 0f),
         end = Offset(800f, 800f)
@@ -177,9 +171,8 @@ fun MetricGlowCard(
     val bgBrush = if (ext.isDark) {
         Brush.linearGradient(
             colors = listOf(
-                gradientTop.copy(alpha = 0.62f),
-                gradientBottom.copy(alpha = 0.48f),
-                Color(0x5506120E)
+                gradientTop.copy(alpha = 0.96f),
+                gradientBottom.copy(alpha = 0.94f)
             ),
             start = Offset(0f, 0f),
             end = Offset(450f, 520f)
@@ -187,9 +180,8 @@ fun MetricGlowCard(
     } else {
         Brush.linearGradient(
             colors = listOf(
-                accentColor.copy(alpha = 0.20f),
-                Color(0xCCFFFFFF),
-                Color(0xB3F4FBF7)
+                Color.White,
+                accentColor.copy(alpha = 0.08f)
             ),
             start = Offset(0f, 0f),
             end = Offset(450f, 520f)
@@ -398,7 +390,7 @@ fun StatusPillBadge(
             .clip(CircleShape)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
         shape = CircleShape,
-        color = if (ext.isDark) Color(0x66102A22) else Color(0xCCFFFFFF),
+        color = if (ext.isDark) Color(0xF0111C2D) else Color(0xFAFFFFFF),
         border = BorderStroke(
             1.dp,
             Brush.linearGradient(
@@ -458,15 +450,15 @@ fun <T> SegmentedEmeraldTabs(
             .fillMaxWidth()
             .clip(CircleShape)
             .background(
-                if (ext.isDark) Color(0x5A0E241E) else Color(0xAAE6F3EC)
+                if (ext.isDark) Color(0xEC0F1827) else Color(0xFFE7EFF8)
             )
             .border(
                 BorderStroke(
                     1.dp,
                     Brush.linearGradient(
                         listOf(
-                            Color.White.copy(alpha = if (ext.isDark) 0.34f else 0.85f),
-                            Color.White.copy(alpha = if (ext.isDark) 0.08f else 0.35f)
+                            Color.White.copy(alpha = if (ext.isDark) 0.22f else 0.9f),
+                            Color.White.copy(alpha = if (ext.isDark) 0.06f else 0.45f)
                         )
                     )
                 ),
@@ -486,9 +478,9 @@ fun <T> SegmentedEmeraldTabs(
                         if (isSelected) {
                             Brush.linearGradient(
                                 listOf(
-                                    Color(0xFF1BF58A),
+                                    Color(0xFF38BDF8),
                                     MaterialTheme.colorScheme.primary,
-                                    Color(0xFF00B85A)
+                                    Color(0xFF0284C7)
                                 )
                             )
                         } else {

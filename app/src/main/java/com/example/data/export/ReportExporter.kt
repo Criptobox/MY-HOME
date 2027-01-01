@@ -75,11 +75,11 @@ object ReportExporter {
             val page = doc.startPage(pageInfo)
             val canvas = page.canvas
 
-            // Dark emerald header banner
-            val headerPaint = Paint().apply { color = Color.parseColor("#06261B") }
+            // Midnight navy header banner
+            val headerPaint = Paint().apply { color = Color.parseColor("#0B1220") }
             canvas.drawRect(0f, 0f, 595f, 128f, headerPaint)
 
-            val accentPaint = Paint().apply { color = Color.parseColor("#00E676") }
+            val accentPaint = Paint().apply { color = Color.parseColor("#22D3EE") }
             canvas.drawRect(0f, 124f, 595f, 128f, accentPaint)
 
             val titlePaint = Paint().apply {
@@ -89,7 +89,7 @@ object ReportExporter {
                 isAntiAlias = true
             }
             val subPaint = Paint().apply {
-                color = Color.parseColor("#9EF5C8")
+                color = Color.parseColor("#67E8F9")
                 textSize = 13f
                 isAntiAlias = true
             }

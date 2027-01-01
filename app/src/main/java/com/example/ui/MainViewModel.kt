@@ -403,6 +403,35 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearBleLog() = repo.clearBleLog()
 
+    fun sendBleRawHex(hex: String) {
+        viewModelScope.launch {
+            syncStatus.value = syncStatus.value.copy(isSyncing = true)
+            val result = repo.sendBleRawHex(hex)
+            syncStatus.value = syncStatus.value.copy(
+                isSyncing = false,
+                lastSyncMessage = result.message,
+                toastMessage = result.message
+            )
+        }
+    }
+
+    fun probeBleHolding(startAddr: Int) {
+        viewModelScope.launch {
+            syncStatus.value = syncStatus.value.copy(isSyncing = true)
+            val result = repo.probeBleHolding(startAddr)
+            syncStatus.value = syncStatus.value.copy(
+                isSyncing = false,
+                errorFlag = !result.success,
+                lastSyncMessage = result.message,
+                lastLatencyMs = result.latencyMs,
+                toastMessage = result.message
+            )
+            if (result.success) {
+                repo.setDemoPreview(false)
+            }
+        }
+    }
+
     fun showToast(message: String) {
         syncStatus.value = syncStatus.value.copy(toastMessage = message)
     }

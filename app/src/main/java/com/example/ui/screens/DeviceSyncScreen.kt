@@ -122,6 +122,8 @@ fun DeviceSyncScreen(
     onDisconnectBle: () -> Unit,
     onSelectBleCharacteristic: (String, Boolean) -> Unit,
     onClearBleLog: () -> Unit,
+    onSendBleRawHex: (String) -> Unit,
+    onProbeBleHolding: (Int) -> Unit,
     onRefreshBleState: () -> Unit,
     bleRequiredPermissions: Array<String>,
     hasBlePermissions: () -> Boolean,
@@ -145,6 +147,7 @@ fun DeviceSyncScreen(
     var pendingCommand by remember { mutableStateOf<Triple<Int, Int, String>?>(null) }
     var remoteRegText by remember { mutableStateOf("0xE204") }
     var remoteValText by remember { mutableStateOf("2") }
+    var rawHexInput by remember { mutableStateOf("01 03 01 00 00 10 45 F6") }
     var gattPanelExpanded by remember { mutableStateOf(true) }
 
     DisposableEffect(Unit) {
@@ -507,7 +510,7 @@ fun DeviceSyncScreen(
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = if (ble.isScanning) WarningAmber else EmeraldGlow,
-                            contentColor = Color(0xFF041711)
+                            contentColor = Color(0xFF041724)
                         )
                     ) {
                         Icon(
@@ -567,35 +570,17 @@ fun DeviceSyncScreen(
                             color = EmeraldGlow
                         )
                     }
-
-                    if (uiState.bleDevices.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Text(
-                            text = "Equipos BLE encontrados (${uiState.bleDevices.size}):",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = EmeraldGlow
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            uiState.bleDevices.forEach { dev ->
-                                BleDeviceRow(
-                                    device = dev,
-                                    isActive = ble.isConnected && ble.connectedAddress.equals(dev.address, ignoreCase = true),
-                                    onConnect = { onConnectBle(dev.address, dev.name) }
-                                )
-                            }
-                        }
-                    }
                 }
             }
 
-            // GATT Characteristics & Raw HEX/ASCII Diagnostic Log
+            // GATT Characteristics, Raw HEX Probe & Diagnostic Log (shown above scanned list for immediate visibility)
             if (uiState.bleStatus.isConnected || uiState.bleStatus.packetLog.isNotEmpty()) {
                 item {
                     val ble = uiState.bleStatus
                     GlassCard(
                         modifier = Modifier.fillMaxWidth(),
-                        borderColor = GridBlue.copy(alpha = 0.4f)
+                        borderColor = GridBlue.copy(alpha = 0.48f),
+                        tintColor = GridBlue
                     ) {
                         Row(
                             modifier = Modifier
@@ -658,6 +643,75 @@ fun DeviceSyncScreen(
                                 }
                             }
 
+                            if (ble.isConnected && ble.selectedWriteUuid.isNotBlank()) {
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Text(
+                                    text = "Sondeo rápido / Enviar HEX:",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = { onProbeBleHolding(0x0100) },
+                                        enabled = !uiState.isSyncing,
+                                        modifier = Modifier.weight(1f).height(48.dp),
+                                        shape = RoundedCornerShape(10.dp),
+                                        contentPadding = PaddingValues(horizontal = 6.dp)
+                                    ) {
+                                        Text("0x0100", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, maxLines = 1)
+                                    }
+                                    OutlinedButton(
+                                        onClick = { onProbeBleHolding(0x0000) },
+                                        enabled = !uiState.isSyncing,
+                                        modifier = Modifier.weight(1f).height(48.dp),
+                                        shape = RoundedCornerShape(10.dp),
+                                        contentPadding = PaddingValues(horizontal = 6.dp)
+                                    ) {
+                                        Text("0x0000", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, maxLines = 1)
+                                    }
+                                    OutlinedButton(
+                                        onClick = { onSendBleRawHex("41 54 0D 0A") },
+                                        enabled = !uiState.isSyncing,
+                                        modifier = Modifier.weight(0.9f).height(48.dp),
+                                        shape = RoundedCornerShape(10.dp),
+                                        contentPadding = PaddingValues(horizontal = 6.dp)
+                                    ) {
+                                        Text("AT\\r\\n", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, maxLines = 1)
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    OutlinedTextField(
+                                        value = rawHexInput,
+                                        onValueChange = { rawHexInput = it },
+                                        label = { Text("Trama HEX") },
+                                        singleLine = true,
+                                        textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Button(
+                                        onClick = { onSendBleRawHex(rawHexInput) },
+                                        enabled = !uiState.isSyncing && rawHexInput.isNotBlank(),
+                                        modifier = Modifier.height(52.dp).testTag("sync_ble_send_hex_button"),
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = EmeraldGlow,
+                                            contentColor = Color(0xFF041724)
+                                        )
+                                    ) {
+                                        Text("Enviar", fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+
                             if (ble.characteristics.isNotEmpty()) {
                                 Spacer(modifier = Modifier.height(10.dp))
                                 Text(
@@ -686,20 +740,50 @@ fun DeviceSyncScreen(
                                         .fillMaxWidth()
                                         .heightIn(min = 90.dp, max = 210.dp)
                                         .clip(RoundedCornerShape(12.dp))
-                                        .background(Color(0xFF03110C))
-                                        .border(1.dp, EmeraldGlow.copy(alpha = 0.25f), RoundedCornerShape(12.dp))
+                                        .background(Color(0xFF070E1A))
+                                        .border(1.dp, EmeraldGlow.copy(alpha = 0.28f), RoundedCornerShape(12.dp))
                                         .padding(10.dp)
                                         .verticalScroll(rememberScrollState())
                                         .horizontalScroll(rememberScrollState())
                                 ) {
                                     Text(
                                         text = ble.packetLog.joinToString("\n"),
-                                        color = EmeraldGlow.copy(alpha = 0.92f),
+                                        color = EmeraldGlow.copy(alpha = 0.94f),
                                         fontFamily = FontFamily.Monospace,
                                         fontSize = 11.sp,
                                         lineHeight = 16.sp
                                     )
                                 }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (uiState.bleDevices.isNotEmpty()) {
+                item {
+                    val ble = uiState.bleStatus
+                    GlassCard(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = "Equipos BLE encontrados (${uiState.bleDevices.size})",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Los módulos ESP32/DTU suelen mostrar 12 caracteres hexadecimales (ej. 9c139e5dfce8).",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            uiState.bleDevices.forEach { dev ->
+                                BleDeviceRow(
+                                    device = dev,
+                                    isActive = ble.isConnected && ble.connectedAddress.equals(dev.address, ignoreCase = true),
+                                    onConnect = { onConnectBle(dev.address, dev.name) }
+                                )
                             }
                         }
                     }
@@ -839,7 +923,7 @@ fun DeviceSyncScreen(
                         )
                         Text(
                             text = if (protocol == SyncProtocol.BLUETOOTH_BLE) {
-                                "El DTU WBS1-V001 (chip ESP32-C3 / app HY POWER) usa Bluetooth para vinculación local sin internet, y algunos firmwares emplean UUIDs o tramas propietarias en vez de Modbus RTU abierto. Si conecta pero no lee valores automáticamente, abre Diagnóstico GATT, pulsa Copiar log y compártenos los bytes HEX para ajustar el lector exacto."
+                                "El DTU WBS1-V001 (chip ESP32-C3 / app HY POWER) suele anunciarse con su MAC hexadecimal de 12 caracteres (ej. 9c139e5dfce8). Las direcciones A4:C1:39:xx:xx:xx normalmente corresponden a sensores/chips Telink genéricos. Si tu equipo conecta pero no responde Modbus RTU, prueba 0x0100 / 0x0000 o pulsa Copiar log para compartir los UUIDs y bytes HEX."
                             } else {
                                 "El firmware de fábrica (app HY POWER) envía datos cifrados a su nube propietaria. Para leer por red local usa una pasarela RS485→WiFi/Ethernet (Modbus TCP 502 / TCP 8899) o un puente local HTTP/ESPHome."
                             },
@@ -1290,11 +1374,11 @@ private fun BleDeviceRow(
                         color = EmeraldGlow.copy(alpha = 0.2f)
                     ) {
                         Text(
-                            text = "DTU?",
+                            text = "Posible DTU",
                             style = MaterialTheme.typography.labelSmall,
                             color = EmeraldGlow,
                             fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                         )
                     }
                 }
@@ -1375,7 +1459,7 @@ private fun BleCharacteristicRow(
                         text = "TX",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
-                        color = if (isSelectedTx) Color(0xFF041711) else EmeraldGlow,
+                        color = if (isSelectedTx) Color(0xFF041724) else EmeraldGlow,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                     )
                 }

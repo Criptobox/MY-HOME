@@ -16,11 +16,11 @@ import com.example.data.model.ThemeMode
 
 private val MyHomeDarkColorScheme = darkColorScheme(
     primary = EmeraldGlow,
-    onPrimary = Color(0xFF021A0E),
-    primaryContainer = Color(0xFF0A3D24),
-    onPrimaryContainer = Color(0xFF8CFFBE),
-    secondary = GridBlue,
-    onSecondary = Color(0xFF021424),
+    onPrimary = Color(0xFF041724),
+    primaryContainer = Color(0xFF0D2E42),
+    onPrimaryContainer = Color(0xFFBAE6FD),
+    secondary = SelfEcoGreen,
+    onSecondary = Color(0xFF022015),
     tertiary = SolarGold,
     background = DarkCanvas,
     onBackground = DarkTextPrimary,
@@ -34,11 +34,11 @@ private val MyHomeDarkColorScheme = darkColorScheme(
 )
 
 private val MyHomeLightColorScheme = lightColorScheme(
-    primary = Color(0xFF009B4D),
+    primary = Color(0xFF0284C7),
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFC8F5DB),
-    onPrimaryContainer = Color(0xFF043219),
-    secondary = Color(0xFF0284C7),
+    primaryContainer = Color(0xFFE0F2FE),
+    onPrimaryContainer = Color(0xFF082F49),
+    secondary = Color(0xFF059669),
     onSecondary = Color.White,
     tertiary = Color(0xFFD97706),
     background = LightCanvas,
@@ -66,19 +66,19 @@ data class MyHomeExtendedColors(
 val LocalMyHomeColors = staticCompositionLocalOf {
     MyHomeExtendedColors(
         isDark = true,
-        cardBorder = Color(0x45FFFFFF),
-        glassCard = Color(0x5E122B24),
-        auroraTop = Color(0x7800E676),
-        auroraBottom = Color(0x5500C878),
-        navBarBg = Color(0x7A091B16),
-        navBarBorder = Color(0x55FFFFFF)
+        cardBorder = Color(0xFF283A54),
+        glassCard = Color(0xF0111A2A),
+        auroraTop = Color(0x3822D3EE),
+        auroraBottom = Color(0x286366F1),
+        navBarBg = Color(0xFA0C1423),
+        navBarBorder = Color(0x40FFFFFF)
     )
 }
 
 private val MyHomeShapes = Shapes(
     small = RoundedCornerShape(14.dp),
     medium = RoundedCornerShape(20.dp),
-    large = RoundedCornerShape(28.dp)
+    large = RoundedCornerShape(26.dp)
 )
 
 @Composable
@@ -96,22 +96,22 @@ fun MyHomeTheme(
     val extendedColors = if (useDark) {
         MyHomeExtendedColors(
             isDark = true,
-            cardBorder = Color(0x3DFFFFFF),
-            glassCard = Color(0x5C122A23),
-            auroraTop = Color(0x7A00E676),
-            auroraBottom = Color(0x5200C878),
-            navBarBg = Color(0x88081813),
-            navBarBorder = Color(0x4DFFFFFF)
+            cardBorder = Color(0xFF283952),
+            glassCard = Color(0xF0111B2C),
+            auroraTop = Color(0x3622D3EE),
+            auroraBottom = Color(0x286366F1),
+            navBarBg = Color(0xFA0C1423),
+            navBarBorder = Color(0x38FFFFFF)
         )
     } else {
         MyHomeExtendedColors(
             isDark = false,
-            cardBorder = Color(0x99FFFFFF),
-            glassCard = Color(0xB8FFFFFF),
-            auroraTop = Color(0x4400C853),
-            auroraBottom = Color(0x300284C7),
-            navBarBg = Color(0xCCFFFFFF),
-            navBarBorder = Color(0xAAFFFFFF)
+            cardBorder = Color(0xFFD5E1EE),
+            glassCard = Color(0xFAFFFFFF),
+            auroraTop = Color(0x220284C7),
+            auroraBottom = Color(0x186366F1),
+            navBarBg = Color(0xFCFFFFFF),
+            navBarBorder = Color(0xFFC5D5E8)
         )
     }
 

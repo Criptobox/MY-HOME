@@ -129,6 +129,18 @@ class EnergyRepository private constructor(private val appContext: Context) {
 
     fun clearBleLog() = bleClient.clearLog()
 
+    suspend fun sendBleRawHex(hex: String): SyncResult = bleClient.sendRawHex(hex)
+
+    suspend fun probeBleHolding(startAddr: Int): SyncResult {
+        val config = prefs.dtuConfig.first()
+        val result = bleClient.probeReadHolding(config, startAddr)
+        if (result.success && result.snapshot != null) {
+            dao.insertTelemetry(result.snapshot.toEntity())
+            MyHomeEnergyWidget.updateFromSnapshot(appContext, result.snapshot, "En línea")
+        }
+        return result
+    }
+
     suspend fun scanLanDevices(onProgress: (Float) -> Unit): List<DiscoveredDevice> {
         return lanScanner.scanLocalSubnet(appContext, onProgress)
     }

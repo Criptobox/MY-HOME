@@ -222,7 +222,7 @@ fun BatteryScreen(
                                 .fillMaxHeight()
                                 .clip(CircleShape)
                                 .background(
-                                    Brush.horizontalGradient(listOf(EmeraldGlow, Color(0xFF8CFFBE)))
+                                    Brush.horizontalGradient(listOf(Color(0xFF0284C7), EmeraldGlow, Color(0xFF67E8F9)))
                                 )
                         )
                     }
